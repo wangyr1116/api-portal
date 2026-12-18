@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>API 接入门户 · M1.5</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">API PORTAL / LOCAL SANDBOX</div>
+    <h1>失败证据、退款沙箱与工单门户</h1>
+    <p class="muted">从真实的参数或业务校验失败开始，保存脱敏证据、创建工单，并在 MySQL 中保证退款与建单幂等。</p>
+  </header>
+
+  <section class="grid">
+    <article class="card">
+      <h2>1. 发送测试注册请求</h2>
+      <label for="request-body">请求体 JSON</label>
+      <textarea id="request-body" spellcheck="false">{
+  "email_address": "demo@example.test"
+}</textarea>
+      <div class="actions">
+        <button id="send-request" type="button">发送请求</button>
+        <button id="fill-valid" class="secondary" type="button">填入合法示例</button>
+      </div>
+      <div id="request-result" class="result" aria-live="polite">尚未发送请求。</div>
+    </article>
+
+    <article class="card">
+      <div class="card-header">
+        <h2>2. 退款业务沙箱</h2>
+        <button id="refresh-orders" class="secondary" type="button">刷新订单</button>
+      </div>
+
+      <div id="order-list" class="order-list">加载中…</div>
+      <div id="order-detail" class="result compact">点击订单查看金额、状态和退款历史。</div>
+
+      <form id="refund-form">
+        <div class="form-grid">
+          <div>
+            <label for="refund-order-no">订单号</label>
+            <input id="refund-order-no" value="ORDER-PARTIAL-001" required>
+          </div>
+          <div>
+            <label for="refund-amount">退款金额（分）</label>
+            <input id="refund-amount" type="number" step="1" min="1" value="8000" required>
+          </div>
+          <div>
+            <label for="refund-currency">币种</label>
+            <input id="refund-currency" value="CNY" readonly>
+          </div>
+        </div>
+        <label for="idempotency-key">Idempotency-Key</label>
+        <div class="inline-actions">
+          <input id="idempotency-key" required>
+          <button id="regenerate-key" class="secondary" type="button">换一个键</button>
+        </div>
+        <div class="actions">
+          <button id="send-refund" type="submit">发送退款</button>
+          <button id="fill-over-refund" class="secondary" type="button">填入超额示例</button>
+          <button id="fill-valid-refund" class="secondary" type="button">填入合法示例</button>
+          <button id="fill-closed-refund" class="secondary" type="button">关闭订单示例</button>
+        </div>
+        <div id="refund-result" class="result" aria-live="polite">尚未发送退款请求。</div>
+      </form>
+    </article>
+  </section>
+
+  <section class="grid workspace">
+    <article class="card" id="ticket-form-card">
+      <h2>3. 从失败记录提交工单</h2>
+      <form id="ticket-form">
+        <label for="request-id">request_id</label>
+        <input id="request-id" placeholder="注册或退款失败后自动填入" readonly>
+        <label for="description">问题描述</label>
+        <textarea id="description" placeholder="例如：接入方反馈退款接口提示超过可退金额，需要确认服务端计算口径。" required></textarea>
+        <div class="actions">
+          <button id="create-ticket" type="submit" disabled>提交工单</button>
+        </div>
+        <div id="ticket-result" class="result" aria-live="polite"></div>
+      </form>
+    </article>
+
+    <article class="card">
+      <div class="card-header">
+        <h2>4. 工单列表</h2>
+        <button id="refresh-tickets" class="secondary" type="button">刷新</button>
+      </div>
+      <div id="ticket-list" class="ticket-list">加载中…</div>
+    </article>
+  </section>
+
+  <section class="card detail-card">
+    <h2>工单与失败证据</h2>
+    <div id="ticket-detail" class="result">点击左侧工单查看详情。</div>
+  </section>
+</main>
+<script src="/static/app.js" defer></script>
+</body>
+</html>

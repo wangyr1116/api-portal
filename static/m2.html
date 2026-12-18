@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>M2 工单处理与接入方确认</title>
+  <style>
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif; background:#f6f8fb; color:#172033; }
+    header { background:#0f172a; color:#fff; padding:20px 28px; }
+    header h1 { margin:0 0 6px; font-size:22px; }
+    header p { margin:0; color:#cbd5e1; font-size:13px; }
+    main { display:grid; grid-template-columns:380px 1fr; gap:18px; padding:18px 24px; }
+    .card { background:#fff; border:1px solid #e4e7ec; border-radius:12px; padding:16px; }
+    button { border:1px solid #d0d5dd; background:#fff; border-radius:8px; padding:8px 10px; cursor:pointer; font-size:13px; }
+    button.primary { background:#175cd3; border-color:#175cd3; color:#fff; }
+    button.danger { background:#fff; border-color:#f04438; color:#b42318; }
+    .ticket { display:block;width:100%;text-align:left;margin-bottom:8px;padding:10px;border-radius:10px; }
+    .ticket.active { border-color:#175cd3; box-shadow:0 0 0 2px rgba(23,92,211,.12); }
+    .meta { color:#667085;font-size:12px;margin-top:5px;display:flex;gap:8px;flex-wrap:wrap; }
+    .badge { border-radius:999px;padding:2px 8px;background:#eef2f6;font-size:12px; }
+    .green{background:#dcfae6;color:#067647}.red{background:#fee4e2;color:#b42318}.yellow{background:#fef0c7;color:#b54708}
+    pre { background:#0b1220;color:#e5e7eb;padding:12px;border-radius:10px;white-space:pre-wrap;word-break:break-word;font-size:12px;max-height:300px;overflow:auto; }
+    .run { border:1px solid #e4e7ec;border-radius:10px;padding:12px;margin-top:10px; }
+    .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}.spacer{flex:1}
+    .muted{color:#667085;font-size:13px}
+  </style>
+</head>
+<body>
+<header>
+  <h1>M2 工单处理与接入方确认</h1>
+  <p>Agent 复测通过只代表沙箱断言通过；工单进入待接入方验证，确认后才会 resolved。</p>
+</header>
+<main>
+  <section class="card">
+    <div class="row">
+      <select id="status" onchange="loadTickets()">
+        <option value="">全部状态</option>
+        <option>submitted</option><option>investigating</option>
+        <option>pending_user_verification</option><option>resolved</option>
+      </select>
+      <button onclick="loadTickets()">刷新</button>
+    </div>
+    <div id="list" class="muted">加载中…</div>
+  </section>
+  <section class="card">
+    <div id="empty" class="muted">请选择工单。</div>
+    <div id="detail" hidden>
+      <div class="row">
+        <strong id="ticketId"></strong>
+        <span id="ticketStatus" class="badge"></span>
+        <span class="spacer"></span>
+        <button class="primary" onclick="verify('confirmed')">接入方确认已解决</button>
+        <button class="danger" onclick="verify('failed')">验证失败，退回排查</button>
+      </div>
+      <h3>失败证据</h3><pre id="failure"></pre>
+      <h3>Agent Runs</h3><div id="runs"></div>
+    </div>
+  </section>
+</main>
+<script>
+let ticketId = null;
+const $ = id => document.getElementById(id);
+function esc(v){return String(v??"").replace(/[&<>"']/g,s=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[s]));}
+function cls(s){return ["resolved","replay_passed","synced","confirmed"].includes(s)?"green":["failed","replay_failed"].includes(s)?"red":["investigating","pending_user_verification","blocked","running"].includes(s)?"yellow":"";}
+async function api(url,opt){const r=await fetch(url,opt);const b=await r.json();if(!r.ok||b.ok===false)throw new Error(JSON.stringify(b.error||b));return b.data;}
+async function loadTickets(){
+  const s=$("status").value;
+  try{
+    const tickets=await api(`/api/tickets${s?`?status=${encodeURIComponent(s)}`:""}`);
+    $("list").innerHTML=tickets.length?tickets.map(t=>`<button class="ticket ${ticketId===t.ticket_id?"active":""}" onclick="openTicket('${t.ticket_id}')"><strong>${esc(t.ticket_id)}</strong><div class="meta"><span class="badge ${cls(t.status)}">${esc(t.status)}</span><span>${esc(t.request_id||"")}</span></div></button>`).join(""):'<span class="muted">暂无工单</span>';
+  }catch(e){$("list").innerHTML=`<span class="red">${esc(e.message)}</span>`;}
+}
+async function openTicket(id){ticketId=id;$("empty").hidden=true;$("detail").hidden=false;await refresh();loadTickets();}
+async function refresh(){
+  try{
+    const [ticket,failure,runs]=await Promise.all([
+      api(`/api/tickets/${ticketId}`),
+      api(`/api/tickets/${ticketId}/failure`),
+      api(`/api/tickets/${ticketId}/agent-runs`)
+    ]);
+    $("ticketId").textContent=ticket.ticket_id;
+    $("ticketStatus").textContent=ticket.status;$("ticketStatus").className=`badge ${cls(ticket.status)}`;
+    $("failure").textContent=JSON.stringify(failure,null,2);
+    $("runs").innerHTML=runs.length?runs.map(r=>`<div class="run"><div class="row"><strong>${esc(r.run_id)}</strong><span class="spacer"></span><span class="badge ${cls(r.status)}">${esc(r.status)}</span></div><p>${esc(r.diagnosis||"")}</p><details><summary>断言与响应</summary><pre>${esc(JSON.stringify({assertions:r.assertions,replay_response:r.replay_response},null,2))}</pre></details></div>`).join(""):'<span class="muted">暂无 Agent 处理记录。</span>';
+  }catch(e){$("failure").textContent=e.message;}
+}
+async function verify(result){
+  try{await api(`/api/tickets/${ticketId}/verification`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({result})});await refresh();loadTickets();}
+  catch(e){alert(e.message);}
+}
+loadTickets();
+</script>
+</body>
+</html>

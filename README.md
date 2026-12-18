@@ -1,0 +1,366 @@
+# API 接入门户 M1 + M1.5 + M2
+
+独立运行的 API 接入门户原型。
+
+M1 验证“参数校验失败 → 脱敏证据 → 工单 → 幂等建单”：
+
+```text
+接入方发送真实校验失败的注册请求
+→ FastAPI 生成 request_id，并把脱敏证据写入 MySQL
+→ 接入方用 request_id 和问题描述创建工单
+→ tickets.request_id 唯一约束保证一次失败最多一张工单
+→ 页面和 SQL 均可查回工单与证据
+```
+
+M1.5 增加有状态退款沙箱，验证“业务规则失败 → 金额/状态快照 → 工单 → 事务、行锁和幂等”：
+
+```text
+接入方发起超额/状态冲突/幂等冲突退款
+→ 服务端按数据库当前订单金额校验并保存 business_context
+→ 失败 request_id 可继续创建工单
+→ 成功退款在同一事务中写退款单、更新累计金额和订单状态
+→ 幂等键唯一约束 + 订单行锁保证重放和并发一致性
+```
+
+M2 增加“工单 → Support 诊断 → 受控沙箱复测 → 稳定 run_id 回填 → 接入方确认”的跨服务闭环，并新增 `ticket_agent_runs` 处理记录和工单状态机。Support Agent 只通过 HTTP 访问门户，不直连门户 MySQL。
+
+Support 通过 HTTP 调用 `/api/agent/replay-cases/execute`，门户在进程内复用 `create_refund()` 业务函数和 MySQL 事务执行测试，并返回业务断言结果。复测用例需要匹配已启动的 run、关联的失败记录及错误类型；同一运行中的超额退款用例重试使用原测试订单与幂等键。
+
+M1/M1.5 的完整退款教学、时序图和动手实验见
+[`docs/M1_5_REFUND_GUIDE.md`](docs/M1_5_REFUND_GUIDE.md)；M2 架构、启动、验收和面试说明见
+[`docs/M2_AGENT_WORKFLOW_GUIDE.md`](docs/M2_AGENT_WORKFLOW_GUIDE.md)。
+
+## 技术栈
+
+- Python 3.13 + FastAPI + Pydantic
+- 原生 HTML/CSS/JavaScript，由同一个 FastAPI 服务托管
+- MySQL 8，PyMySQL 直连，不使用 ORM
+- httpx 验收脚本
+
+## 1. 准备 MySQL
+
+### 方式 A：已有本机 MySQL
+
+确保 MySQL 已启动，然后在项目根目录创建 `.env`：
+
+```powershell
+cd D:\llm-learning\api-portal
+Copy-Item .env.example .env
+notepad .env
+```
+
+至少修改：
+
+```env
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_USER=root
+DB_PASSWORD=你的MySQL密码
+DB_NAME=api_portal
+APP_PORT=8010
+```
+
+### 方式 B：Docker 启动 MySQL
+
+项目提供只包含 MySQL 的 `docker-compose.yml`。Docker 可用时执行：
+
+```powershell
+cd D:\llm-learning\api-portal
+docker compose up -d mysql
+```
+
+此时 `.env` 使用：
+
+```env
+DB_HOST=127.0.0.1
+DB_PORT=3307
+DB_USER=root
+DB_PASSWORD=local-only-password
+DB_NAME=api_portal
+APP_PORT=8010
+```
+
+数据保存在 Docker volume `api_portal_mysql_data` 中；`docker compose down` 不会删除数据，`docker compose down -v` 才会删除。
+
+### 方式 C：本机免安装 MySQL（2026-12-17 已实跑）
+
+本轮使用 MySQL 8.4.9 Windows 免安装二进制，端口固定为 `3307`，root 空密码，数据目录放在项目内：
+
+```powershell
+cd D:\llm-learning\api-portal
+.\scripts\start-local-mysql.ps1
+```
+
+如果 `mysqld.exe` 不在默认解压位置，通过参数指定：
+
+```powershell
+.\scripts\start-local-mysql.ps1 -Mysqld "D:\path\to\mysqld.exe"
+```
+
+脚本首次运行会生成被 `.gitignore` 忽略的 `my-local.ini`、`.mysql-data/` 和 `.mysql-undo/`。MySQL 8.4.9 Windows 免安装版在本机首次启动时出现过 undo 表空间文件误判，脚本只在全新初始化后把初始 undo 文件备份到 `.mysql-undo-init-backup-*`，随后正常启动会重建可用文件；已有数据时不会移动 undo 文件。
+
+对应 `.env`：
+
+```env
+DB_HOST=127.0.0.1
+DB_PORT=3307
+DB_USER=root
+DB_PASSWORD=
+DB_NAME=api_portal
+APP_PORT=8010
+```
+
+## 2. 安装依赖并初始化表
+
+本机验证使用系统 Python 3.13.16：
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe init_db.py
+```
+
+`init_db.py` 会创建 `api_portal` 数据库以及 `request_failures`、`tickets` 两张表，可重复执行。
+
+## 3. 启动服务
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8010
+```
+
+打开：
+
+- 页面：<http://127.0.0.1:8010/>
+- Swagger：<http://127.0.0.1:8010/docs>
+- 健康检查：<http://127.0.0.1:8010/api/health>
+
+## 4. 页面验收
+
+1. 在“发送测试注册请求”中使用默认请求体：
+
+   ```json
+   {"email_address":"demo@example.test"}
+   ```
+
+2. 点击“发送请求”，页面显示 HTTP 422 和后端生成的 32 位 `request_id`。
+3. 填写问题描述，点击“提交工单”。
+4. 右侧工单列表出现新工单；点击工单可查看工单详情和脱敏失败证据。
+5. 刷新浏览器后，工单仍可从 MySQL 读回。
+6. 点击“填入合法示例”并发送，`{"email":"demo@example.test"}` 返回成功，且失败记录表不新增成功调用。
+
+## 5. 命令行验收
+
+先启动 API，再开一个 PowerShell 窗口：
+
+```powershell
+cd D:\llm-learning\api-portal
+.\.venv\Scripts\python.exe scripts\verify_m1.py
+```
+
+脚本会验证：
+
+- 422、`request_id` 和 MySQL 证据；
+- 原始邮箱、请求头和 Pydantic input 不落库；
+- 首次建单 201、重复建单 200；
+- 8 个并行建单请求只产生一张工单；
+- 未知 `request_id` 返回 404；
+- 合法请求成功且不写失败表；
+- 工单列表、详情和证据 HTTP 接口。
+
+2026-12-17 在本机 MySQL 8.4.9 + Python 3.13.16 上实跑通过：健康检查、422 证据落库、首次建单、连续重复、8 并发幂等、未知 ID 404、成功请求不写失败表、列表/详情/证据接口均为 PASS。验收后还手工执行了关联 SQL，并扫描确认失败证据表中没有测试邮箱明文。
+
+脱敏单元测试不需要 MySQL：
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+## 6. 亲手运行 SQL
+
+把下面的 `T...` 替换成页面或验收脚本输出的 `ticket_id`：
+
+```sql
+SELECT
+    t.ticket_id,
+    t.request_id,
+    t.status,
+    f.status_code,
+    f.error_code,
+    f.error_summary,
+    f.observed_fields,
+    f.missing_fields,
+    f.created_at
+FROM tickets AS t
+INNER JOIN request_failures AS f
+    ON f.request_id = t.request_id
+WHERE t.ticket_id = 'T替换为工单ID';
+```
+
+按 `request_id` 反查：
+
+```sql
+SELECT request_id, method, route, status_code, error_summary,
+       observed_fields, missing_fields, created_at
+FROM request_failures
+WHERE request_id = '替换为request_id';
+```
+
+## 7. HTTP 契约
+
+| 方法与路径 | 行为 |
+|---|---|
+| `POST /api/sandbox/registrations` | 隔离注册校验；错误字段返回 422、`request_id` 和脱敏字段信息；合法请求返回成功且不创建账号 |
+| `POST /api/tickets` | 用 `request_id` 和描述建单；未知 ID 返回 404；首次 201，重复 `request_id` 返回原工单和 200 |
+| `GET /api/tickets` | 工单列表，包含最近失败状态码和摘要 |
+| `GET /api/tickets/{ticket_id}` | 工单详情 |
+| `GET /api/tickets/{ticket_id}/failure` | 关联的脱敏失败证据，供 M2 Support Agent 通过 HTTP 读取 |
+| `GET /api/health` | API 与 MySQL 连通性检查 |
+
+统一响应信封：成功为 `{"ok": true, "data": ...}`，失败为 `{"ok": false, "error": "..."}`；建单接口额外返回 `created`。
+
+## 8. 表关系与幂等
+
+```text
+request_failures.request_id  UNIQUE
+tickets.request_id           UNIQUE + FOREIGN KEY
+```
+
+一次失败最多对应一张 M1 工单。幂等不只依赖“先 SELECT 再 INSERT”：即使两个请求同时通过查询，数据库唯一键也会让其中一个 INSERT 失败；服务捕获 1062 重复键后查回原工单。其他数据库错误不会被误判为重复建单。
+
+证据入库采用字段白名单。M1 只保存：
+
+- HTTP 方法、路由、状态码；
+- 字段位置、Pydantic 错误类型和通用安全描述；
+- 白名单字段名 `email`、`email_address`；
+- 缺失字段名和生成时间。
+
+不保存完整请求体、邮箱明文、Authorization、Cookie、Token、请求头或 Pydantic 原始 `input`。
+
+## 9. M1.5 退款沙箱快速开始
+
+M1.5 新增 `sandbox_orders`、`refund_requests` 两张表，并给 `request_failures` 增加可空 `business_context` JSON 字段。迁移不会删除 M1 工单和失败记录。
+
+```powershell
+cd D:\llm-learning\api-portal
+
+# 1. 启动 MySQL（如果 3307 未监听）
+.\scripts\start-local-mysql.ps1
+
+# 2. 迁移旧库；新库也可直接执行 python init_db.py
+.\.venv\Scripts\python.exe scripts\migrate_m1_5.py
+
+# 3. 重置退款演示订单（保留 M1 工单和失败证据）
+.\.venv\Scripts\python.exe scripts\reset_demo_data.py
+
+# 4. 启动 API
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8010
+```
+
+固定订单：
+
+| 订单号 | 初始状态 | 总额/已退（分） | 用途 |
+|---|---|---:|---|
+| `ORDER-PAID-001` | `paid` | 10000 / 0 | 部分退款、全额退款、并发竞争 |
+| `ORDER-PARTIAL-001` | `partially_refunded` | 10000 / 3000 | 申请退 8000 分触发超额失败，实际最多可退 7000 分 |
+| `ORDER-REFUNDED-001` | `refunded` | 10000 / 10000 | 全额退款后的状态冲突 |
+| `ORDER-CLOSED-001` | `closed` | 10000 / 0 | 关闭订单禁止退款 |
+
+退款接口必须传 `Idempotency-Key` 请求头：
+
+```powershell
+Invoke-RestMethod `
+  -Method Post `
+  -Uri http://127.0.0.1:8010/api/sandbox/refunds `
+  -Headers @{ "Idempotency-Key" = "demo-key-001" } `
+  -ContentType "application/json" `
+  -Body '{"order_no":"ORDER-PARTIAL-001","amount_minor":8000,"currency":"CNY"}'
+```
+
+预期为 HTTP 422，错误码 `REFUND_AMOUNT_EXCEEDED`，响应包含 `request_id` 和 `allowed_refundable_amount_minor=7000`。复制 `request_id` 后可在页面提交工单。
+
+其他接口：
+
+- `GET /api/sandbox/orders`
+- `GET /api/sandbox/orders/{order_no}`
+- `GET /api/sandbox/orders/{order_no}/refunds`
+- `GET /api/sandbox/refunds/{refund_id}`
+
+## 10. M1.5 测试与验收
+
+单元测试不需要 MySQL：
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest tests.test_evidence tests.test_schema_parser tests.test_refund_domain -v
+```
+
+集成测试使用独立库 `api_portal_test`，会重建该库测试数据，不会使用开发库：
+
+```powershell
+$env:DB_NAME="api_portal_test"
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+真实 HTTP 验收脚本建议启动独立测试服务：
+
+```powershell
+# 终端 A
+$env:DB_NAME="api_portal_test"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8011
+
+# 终端 B
+$env:DB_NAME="api_portal_test"
+.\.venv\Scripts\python.exe scripts\verify_m1_5.py --base-url http://127.0.0.1:8011
+```
+
+2026-12-18 本机实跑结果：
+
+- 单元/集成测试合计 18 个全部通过；
+- M1 `scripts/verify_m1.py` 19 项全部通过；
+- M1.5 `scripts/verify_m1_5.py` 25 项全部通过，包含 8 个相同幂等键并发和两笔退款竞争余额；
+- 旧开发库迁移前的 3 条工单、3 条失败记录保留；后续 M1 回归新增 1 条，页面演示又新增 1 条退款工单。
+
+按工单查回退款证据：
+
+```sql
+SELECT t.ticket_id, t.request_id, t.status,
+       f.status_code, f.error_code, f.business_context, f.created_at
+FROM tickets AS t
+INNER JOIN request_failures AS f ON f.request_id = t.request_id
+WHERE t.ticket_id = 'T20261218141452559913eeb4f91b';
+```
+
+## 11. M2 Agent 排障闭环
+
+M2 新增：
+
+- `ticket_agent_runs`：以稳定 `run_id` 保存诊断、复测请求/响应、断言和回填结果；
+- 工单状态：`submitted → investigating → pending_user_verification → resolved`，接入方验证失败可回到 `investigating`；
+- 受控复测 case：超额金额隔离修正、幂等冲突只查询、结果未知时原键重放；
+- 接入方确认接口：Agent 复测通过不会自动把工单标记为 `resolved`；
+- M2 控制台：<http://127.0.0.1:8010/m2>。
+
+迁移和测试：
+
+```powershell
+.\.venv\Scripts\python.exe scripts\migrate_m2.py
+
+$env:DB_NAME="api_portal_test"
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+
+# 终端 A：测试库 HTTP 服务
+$env:DB_NAME="api_portal_test"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8012
+
+# 终端 B：真实 HTTP + Support Workflow + MySQL 验收
+$env:DB_NAME="api_portal_test"
+$env:RAG_BASE_URL="http://127.0.0.1:9"
+.\.venv\Scripts\python.exe scripts\verify_m2_http.py --base-url http://127.0.0.1:8012
+```
+
+2026-12-18 本机实跑：门户全量 **23/23** 测试通过；M2 跨服务 HTTP 验收 **18/18** 通过。该验收是隔离合成数据上的功能测试，不是生产级高并发压测，也没有调用真实 LLM。
+
+## 12. 服务边界
+
+门户管理工单、退款沙箱、失败证据和 AgentRun 审计；Support Agent 使用自己的 SQLite 保存排障会话、工具轨迹和回填重试状态。两者通过 HTTP 契约集成，Support 不直接连接门户 MySQL。
+
+Agent 不得自行指定任意 URL/SQL/退款金额/新幂等键，也不得直接修改原工单订单；写复测只能调用门户预定义 case，并由门户完成事务、行锁、幂等和状态校验。
