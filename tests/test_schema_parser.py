@@ -28,15 +28,17 @@ CREATE TABLE tickets (
         schema_path = Path(__file__).resolve().parent.parent / "sql" / "schema.sql"
         statements = split_schema_statements(schema_path.read_text(encoding="utf-8"))
 
-        self.assertEqual(len(statements), 5)
+        self.assertEqual(len(statements), 6)
         self.assertIn("CREATE TABLE IF NOT EXISTS request_failures", statements[0])
         self.assertIn("CREATE TABLE IF NOT EXISTS tickets", statements[1])
         self.assertIn("fk_tickets_request_failure", statements[1])
-        self.assertIn("CREATE TABLE IF NOT EXISTS sandbox_orders", statements[2])
-        self.assertIn("CREATE TABLE IF NOT EXISTS refund_requests", statements[3])
-        self.assertIn("fk_refund_requests_order", statements[3])
-        self.assertIn("CREATE TABLE IF NOT EXISTS ticket_agent_runs", statements[4])
-        self.assertIn("fk_agent_runs_ticket", statements[4])
+        self.assertIn("CREATE TABLE IF NOT EXISTS ticket_evidence_links", statements[2])
+        self.assertIn("fk_ticket_evidence_ticket", statements[2])
+        self.assertIn("CREATE TABLE IF NOT EXISTS sandbox_orders", statements[3])
+        self.assertIn("CREATE TABLE IF NOT EXISTS refund_requests", statements[4])
+        self.assertIn("fk_refund_requests_order", statements[4])
+        self.assertIn("CREATE TABLE IF NOT EXISTS ticket_agent_runs", statements[5])
+        self.assertIn("fk_agent_runs_ticket", statements[5])
 
 
 if __name__ == "__main__":

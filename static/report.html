@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>接入方主动报障门户</title>
+  <style>
+    :root { --primary:#207379; --line:#dfe7e8; --bg:#f6f8f9; --muted:#66777a; }
+    body { margin:0; background:var(--bg); color:#1f2d2f; font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif; }
+    header { background:#fff; border-bottom:1px solid var(--line); padding:18px 28px; }
+    h1 { margin:0; color:var(--primary); font-size:20px; }
+    header a { color:var(--primary); text-decoration:none; }
+    main { display:grid; grid-template-columns:380px 1fr; gap:18px; padding:18px 28px; }
+    .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
+    h2 { font-size:15px; margin:0 0 12px; }
+    label { display:block; font-weight:600; margin:10px 0 4px; }
+    input,textarea { width:100%; border:1px solid #cbd6d8; border-radius:8px; padding:8px 10px; font:inherit; }
+    textarea { min-height:96px; resize:vertical; }
+    button { border:0; border-radius:8px; background:var(--primary); color:#fff; padding:8px 13px; cursor:pointer; font-weight:600; }
+    button.secondary { background:#e8f1f1; color:var(--primary); }
+    button.small { padding:4px 9px; font-size:12px; }
+    .ticket { width:100%; text-align:left; background:#fff; border:1px solid var(--line); border-radius:9px; padding:9px; margin:7px 0; cursor:pointer; }
+    .ticket.active { border-color:var(--primary); box-shadow:0 0 0 2px rgba(32,115,121,.12); }
+    .ticket small { display:block; color:var(--muted); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+    .badge { display:inline-block; border-radius:999px; padding:1px 8px; background:#e8f1f1; color:var(--primary); font-size:12px; font-weight:700; }
+    .badge.user { background:#fff3e0; color:#b45309; }
+    pre { white-space:pre-wrap; word-break:break-word; background:#0f2022; color:#d8efef; padding:12px; border-radius:10px; max-height:320px; overflow:auto; font-size:12px; }
+    .muted { color:var(--muted); }
+    .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    table { width:100%; border-collapse:collapse; font-size:12px; }
+    th,td { border-bottom:1px solid var(--line); padding:7px; text-align:left; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>接入方主动报障与证据关联</h1>
+  <p class="muted"><a href="/">← 返回失败证据建单</a> · 同一 submission_key 的重复提交只返回原工单</p>
+</header>
+<main>
+  <section>
+    <div class="card">
+      <h2>主动描述问题</h2>
+      <label>问题描述 *</label>
+      <textarea id="description" placeholder="例如：退款接口超时，不确定是否成功；目前只能提供订单号。"></textarea>
+      <label>订单号</label><input id="orderNo" placeholder="ORDER-..." />
+      <label>退款编号</label><input id="refundId" placeholder="R..." />
+      <label>请求编号</label><input id="requestId" placeholder="32 位 request_id" />
+      <label>幂等键</label><input id="idemKey" placeholder="Idempotency-Key" />
+      <div class="row" style="margin-top:12px">
+        <button onclick="submitReport(event)">提交报障</button>
+        <button class="secondary" onclick="loadTickets()">刷新</button>
+      </div>
+      <p id="msg" class="muted"></p>
+    </div>
+    <div class="card">
+      <h2>工单列表</h2>
+      <div id="list" class="muted">加载中…</div>
+    </div>
+  </section>
+  <section>
+    <div class="card">
+      <h2>工单详情</h2>
+      <div id="detail" class="muted">选择左侧工单查看证据、Agent 运行结果并完成接入方确认。</div>
+    </div>
+  </section>
+</main>
+<script>
+let tickets = [], currentId = new URLSearchParams(location.search).get('ticket');
+let draftSubmissionKey = crypto.randomUUID();
+let submittingReport = false;
+function esc(v){return String(v??'').replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));}
+async function apiEnvelope(url, options){
+  const r=await fetch(url,{headers:{'Content-Type':'application/json'},...options});
+  const b=await r.json();
+  if(!r.ok||b.ok===false) throw new Error(JSON.stringify(b.error||b));
+  return b;
+}
+async function api(url, options){
+  return (await apiEnvelope(url, options)).data;
+}
+function resetReportForm(){
+  ['description','orderNo','refundId','requestId','idemKey'].forEach(id => { document.getElementById(id).value=''; });
+  draftSubmissionKey = crypto.randomUUID();
+}
+async function submitReport(event){
+  if(submittingReport) return;
+  const description=document.getElementById('description').value.trim();
+  if(!description){document.getElementById('msg').textContent='请填写问题描述';return;}
+  submittingReport = true;
+  const submitButton = event?.currentTarget;
+  if(submitButton) submitButton.disabled = true;
+  const payload={
+    description,
+    submission_key: draftSubmissionKey,
+    order_no: document.getElementById('orderNo').value.trim()||null,
+    refund_id: document.getElementById('refundId').value.trim()||null,
+    request_id: document.getElementById('requestId').value.trim()||null,
+    idempotency_key: document.getElementById('idemKey').value.trim()||null,
+  };
+  try{
+    const envelope=await apiEnvelope('/api/tickets',{method:'POST',body:JSON.stringify(payload)});
+    const t=envelope.data;
+    document.getElementById('msg').innerHTML=envelope.created
+      ? `已保存：<b>${esc(t.ticket_id)}</b>`
+      : `重复提交已返回原工单：<b>${esc(t.ticket_id)}</b>`;
+    currentId=t.ticket_id;
+    resetReportForm();
+    await loadTickets(); await showDetail(currentId);
+  }catch(e){
+    document.getElementById('msg').innerHTML=`<span style="color:#b42318">提交失败，可重试，当前报障幂等键不变。${esc(e.message)}</span>`;
+  }finally{
+    submittingReport = false;
+    if(submitButton) submitButton.disabled = false;
+  }
+}
+async function loadTickets(){
+  tickets=await api('/api/tickets');
+  document.getElementById('list').innerHTML=tickets.map(t=>`
+    <button class="ticket ${currentId===t.ticket_id?'active':''}" onclick="showDetail('${t.ticket_id}')">
+      <span class="badge ${t.ticket_kind==='user_report'?'user':''}">${t.ticket_kind==='user_report'?'主动报障':'失败建单'}</span>
+      <b>${esc(t.ticket_id)}</b> · ${esc(t.status)}
+      <small>${esc(t.description)}</small>
+    </button>`).join('') || '暂无工单';
+}
+async function verify(result){
+  await api(`/api/tickets/${currentId}/verification`,{method:'POST',body:JSON.stringify({result})});
+  await loadTickets(); await showDetail(currentId);
+}
+async function showDetail(id){
+  currentId=id;
+  history.replaceState(null, '', '?ticket=' + encodeURIComponent(id));
+  const [t,runs]=await Promise.all([
+    api(`/api/tickets/${id}`),
+    api(`/api/tickets/${id}/agent-runs`)
+  ]);
+  if(currentId!==id) return;
+  const links=(t.evidence_links||[]).map(x=>`<tr><td>${esc(x.evidence_type)}</td><td>${esc(x.evidence_ref)}</td><td>${esc(x.source)}</td><td>${esc(x.discovered_by)}</td></tr>`).join('');
+  const runRows=(runs||[]).slice().reverse().map(r=>`<tr><td>${esc(r.run_id)}</td><td>${esc(r.status)}</td><td>${esc(r.action)}</td><td>${esc(r.replay_case||'-')}</td></tr>`).join('');
+  document.getElementById('detail').innerHTML=`
+    <p><span class="badge ${t.ticket_kind==='user_report'?'user':''}">${t.ticket_kind==='user_report'?'主动报障':'失败建单'}</span>
+       <span class="badge">${esc(t.status)}</span></p>
+    <p><b>${esc(t.ticket_id)}</b></p>
+    <p>${esc(t.description)}</p>
+    <p class="muted">订单：${esc(t.order_no||'-')}；退款：${esc(t.refund_id||'-')}；请求：${esc(t.request_id||'-')}；幂等键：${esc(t.idempotency_key||'-')}</p>
+    <h2>证据关联</h2>
+    <table><thead><tr><th>类型</th><th>标识</th><th>来源</th><th>发现方</th></tr></thead><tbody>${links||'<tr><td colspan=4 class=muted>暂无</td></tr>'}</tbody></table>
+    <h2 style="margin-top:16px">Agent / Workflow 运行</h2>
+    <table><thead><tr><th>Run</th><th>状态</th><th>动作</th><th>复测 Case</th></tr></thead><tbody>${runRows||'<tr><td colspan=4 class=muted>暂无运行</td></tr>'}</tbody></table>
+    <h2 style="margin-top:16px">诊断内容</h2>
+    <pre>${esc((runs&&runs.length?runs[runs.length-1].diagnosis:'暂无诊断结果；可在 Support 工作台 /m3 选择模式运行。'))}</pre>
+    ${t.status==='pending_user_verification'?`<div class="row"><button onclick="verify('confirmed')">接入方确认结案</button><button class="secondary" onclick="verify('failed')">验证失败，退回调查</button></div>`:''}
+  `;
+  loadTickets();
+}
+loadTickets().then(()=>{if(currentId) showDetail(currentId);});
+</script>
+</body>
+</html>

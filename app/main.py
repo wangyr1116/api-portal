@@ -12,10 +12,15 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.concurrency import run_in_threadpool
 
-from .db import get_request_failure, ping, save_request_failure
+from .db import (
+    find_failure_by_idempotency_key,
+    get_request_failure,
+    ping,
+    save_request_failure,
+)
 from .evidence import (
     build_refund_validation_evidence,
     build_validation_evidence,
@@ -26,10 +31,19 @@ from .refunds import (
     create_refund,
     get_order,
     get_refund,
+    get_refund_by_idempotency_key,
     list_order_refunds,
     list_orders,
 )
-from .tickets import create_ticket, get_ticket, list_tickets, verify_ticket
+from .tickets import (
+    add_evidence_link,
+    create_ticket,
+    create_user_report,
+    get_ticket,
+    list_evidence_links,
+    list_tickets,
+    verify_ticket,
+)
 from .agent_runs import (
     finalize_run,
     generate_run_id,
@@ -79,20 +93,39 @@ class RefundCreateRequest(BaseModel):
 
 
 class TicketCreateRequest(BaseModel):
-    request_id: str = Field(min_length=1, max_length=32)
+    request_id: str | None = Field(default=None, max_length=32)
     description: str = Field(min_length=1, max_length=2000)
+    submission_key: str | None = Field(default=None, max_length=80)
+    order_no: str | None = Field(default=None, max_length=40)
+    refund_id: str | None = Field(default=None, max_length=40)
+    idempotency_key: str | None = Field(default=None, max_length=80)
 
-    @field_validator("request_id", "description")
+    @field_validator("request_id", "description", "submission_key", "order_no", "refund_id", "idempotency_key")
     @classmethod
-    def strip_and_require_non_empty(cls, value: str) -> str:
+    def strip_optional_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         value = value.strip()
-        if not value:
-            raise ValueError("不能为空")
-        return value
+        return value or None
+
+    @model_validator(mode="after")
+    def require_description_or_identifier(self):
+        if not self.description and not any(
+            [self.request_id, self.order_no, self.refund_id, self.idempotency_key]
+        ):
+            raise ValueError("问题描述或至少一个业务标识不能为空")
+        return self
 
 
 class TicketVerificationRequest(BaseModel):
     result: Literal["confirmed", "failed"]
+
+
+class TicketEvidenceLinkRequest(BaseModel):
+    evidence_type: Literal["request_failure", "refund", "order", "idempotency_key"]
+    evidence_ref: str = Field(min_length=1, max_length=128)
+    source: Literal["initial_failure", "user_provided", "discovered", "controlled_replay"] = "discovered"
+    discovered_by: Literal["portal", "workflow", "agent", "evaluation", "system"] = "workflow"
 
 
 class AgentRunStartRequest(BaseModel):
@@ -244,6 +277,39 @@ def get_sandbox_refund(refund_id: str):
     return {"ok": True, "data": refund}
 
 
+@app.get("/api/sandbox/refunds/by-idempotency-key/{idempotency_key}")
+def get_refund_by_key(idempotency_key: str):
+    refund = get_refund_by_idempotency_key(idempotency_key.strip())
+    if refund is None:
+        return JSONResponse(
+            status_code=404,
+            content={"ok": False, "error_code": "REFUND_NOT_FOUND", "error": "幂等键对应退款不存在。"},
+        )
+    return {"ok": True, "data": refund}
+
+
+@app.get("/api/request-failures/{request_id}")
+def get_failure_by_request_id(request_id: str):
+    failure = get_request_failure(request_id.strip())
+    if failure is None:
+        return JSONResponse(
+            status_code=404,
+            content={"ok": False, "error_code": "FAILURE_NOT_FOUND", "error": "失败证据不存在。"},
+        )
+    return {"ok": True, "data": failure}
+
+
+@app.get("/api/request-failures/by-idempotency-key/{idempotency_key}")
+def get_failure_by_idempotency_key(idempotency_key: str):
+    failure = find_failure_by_idempotency_key(idempotency_key.strip())
+    if failure is None:
+        return JSONResponse(
+            status_code=404,
+            content={"ok": False, "error_code": "FAILURE_NOT_FOUND", "error": "幂等键对应失败证据不存在。"},
+        )
+    return {"ok": True, "data": failure}
+
+
 @app.exception_handler(RequestValidationError)
 async def capture_validation_error(request: Request, exc: RequestValidationError):
     if request.url.path == SANDBOX_REGISTRATION_PATH:
@@ -376,7 +442,16 @@ async def handle_refund_persistence_error(request: Request, exc: RefundPersisten
 @app.post("/api/tickets")
 def create_portal_ticket(payload: TicketCreateRequest):
     try:
-        ticket, created = create_ticket(payload.request_id, payload.description)
+        if payload.request_id:
+            ticket, created = create_ticket(payload.request_id, payload.description)
+        else:
+            ticket, created = create_user_report(
+                payload.description,
+                submission_key=payload.submission_key,
+                order_no=payload.order_no,
+                refund_id=payload.refund_id,
+                idempotency_key=payload.idempotency_key,
+            )
     except LookupError:
         return JSONResponse(
             status_code=404,
@@ -422,6 +497,31 @@ def get_ticket_detail(ticket_id: str):
     return {"ok": True, "data": ticket}
 
 
+@app.get("/api/tickets/{ticket_id}/evidence-links")
+def get_ticket_evidence_links(ticket_id: str):
+    if get_ticket(ticket_id.strip()) is None:
+        return JSONResponse(status_code=404, content={"ok": False, "error": "工单不存在。"})
+    return {"ok": True, "data": list_evidence_links(ticket_id.strip())}
+
+
+@app.post("/api/tickets/{ticket_id}/evidence-links")
+def create_ticket_evidence_link(ticket_id: str, payload: TicketEvidenceLinkRequest):
+    ticket_id = ticket_id.strip()
+    if get_ticket(ticket_id) is None:
+        return JSONResponse(status_code=404, content={"ok": False, "error": "工单不存在。"})
+    try:
+        link = add_evidence_link(
+            ticket_id,
+            payload.evidence_type,
+            payload.evidence_ref.strip(),
+            source=payload.source,
+            discovered_by=payload.discovered_by,
+        )
+    except ValueError as exc:
+        return JSONResponse(status_code=422, content={"ok": False, "error": str(exc)})
+    return {"ok": True, "data": link}
+
+
 @app.get("/api/tickets/{ticket_id}/failure")
 def get_ticket_failure(ticket_id: str):
     ticket = get_ticket(ticket_id.strip())
@@ -429,6 +529,9 @@ def get_ticket_failure(ticket_id: str):
         return JSONResponse(
             status_code=404, content={"ok": False, "error": "工单不存在。"}
         )
+
+    if not ticket.get("request_id"):
+        return {"ok": True, "data": None}
 
     failure = get_request_failure(ticket["request_id"])
     if failure is None:
@@ -475,6 +578,8 @@ def start_ticket_agent_run(ticket_id: str, payload: AgentRunStartRequest):
         )
     except LookupError:
         return JSONResponse(status_code=404, content={"ok": False, "error": "工单不存在。"})
+    except ValueError as exc:
+        return JSONResponse(status_code=409, content={"ok": False, "error": str(exc)})
     except Exception:  # noqa: BLE001
         logger.exception("创建 AgentRun 失败 ticket_id=%s", ticket_id)
         return JSONResponse(status_code=500, content={"ok": False, "error": "AgentRun 创建失败。"})
@@ -551,6 +656,11 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 @app.get("/")
 def index():
     return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/report")
+def user_report_portal():
+    return FileResponse(STATIC_DIR / "report.html")
 
 
 @app.get("/m2")

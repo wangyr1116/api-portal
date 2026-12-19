@@ -63,7 +63,19 @@ def serialize_order(row: dict[str, Any] | None) -> dict[str, Any] | None:
     result = dict(row)
     total = int(result["total_amount_minor"])
     refunded = int(result["refunded_amount_minor"])
-    result["available_refund_amount_minor"] = max(total - refunded, 0)
+    available = max(total - refunded, 0)
+    status = str(result.get("status") or "")
+    result["available_refund_amount_minor"] = available
+    result["refundable"] = status in REFUNDABLE_STATUSES and available > 0
+    if status == "closed":
+        block_reason = "订单已关闭，不允许发起新退款。"
+    elif status == "refunded" or available == 0:
+        block_reason = "订单已全额退款，剩余可退金额为 0。"
+    elif status not in REFUNDABLE_STATUSES:
+        block_reason = f"订单状态 {status} 不允许发起退款。"
+    else:
+        block_reason = None
+    result["refund_block_reason"] = block_reason
     return {key: _iso(value) for key, value in result.items()}
 
 

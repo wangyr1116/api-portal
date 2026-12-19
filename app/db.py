@@ -97,6 +97,87 @@ def constraint_exists(cursor, table_name: str, constraint_name: str) -> bool:
     return cursor.fetchone() is not None
 
 
+def index_exists(cursor, table_name: str, index_name: str) -> bool:
+    cursor.execute(
+        """
+        SELECT 1
+        FROM information_schema.STATISTICS
+        WHERE TABLE_SCHEMA = %s
+          AND TABLE_NAME = %s
+          AND INDEX_NAME = %s
+        LIMIT 1
+        """,
+        (DB_NAME, table_name, index_name),
+    )
+    return cursor.fetchone() is not None
+
+
+def apply_m3_migration() -> None:
+    """应用模糊工单字段迁移；按列/索引逐个判断，支持重复执行。"""
+    with closing(connect()) as connection:
+        with connection.cursor() as cursor:
+            if not column_exists(cursor, "tickets", "ticket_kind"):
+                cursor.execute(
+                    "ALTER TABLE tickets ADD COLUMN ticket_kind VARCHAR(32) NOT NULL "
+                    "DEFAULT 'failure' COMMENT 'failure/fuzzy' AFTER request_id"
+                )
+            if not column_exists(cursor, "tickets", "submission_key"):
+                cursor.execute(
+                    "ALTER TABLE tickets ADD COLUMN submission_key VARCHAR(80) NULL "
+                    "COMMENT '接入方同一次主动报障幂等键' AFTER ticket_kind"
+                )
+            for column, ddl in (
+                ("order_no", "ALTER TABLE tickets ADD COLUMN order_no VARCHAR(40) NULL AFTER submission_key"),
+                ("refund_id", "ALTER TABLE tickets ADD COLUMN refund_id VARCHAR(40) NULL AFTER order_no"),
+                ("idempotency_key", "ALTER TABLE tickets ADD COLUMN idempotency_key VARCHAR(80) NULL AFTER refund_id"),
+            ):
+                if not column_exists(cursor, "tickets", column):
+                    cursor.execute(ddl)
+            if not index_exists(cursor, "tickets", "uk_tickets_submission_key"):
+                cursor.execute("ALTER TABLE tickets ADD UNIQUE KEY uk_tickets_submission_key (submission_key)")
+            if not index_exists(cursor, "tickets", "idx_tickets_order_no"):
+                cursor.execute("ALTER TABLE tickets ADD KEY idx_tickets_order_no (order_no)")
+            if not index_exists(cursor, "tickets", "idx_tickets_refund_id"):
+                cursor.execute("ALTER TABLE tickets ADD KEY idx_tickets_refund_id (refund_id)")
+            cursor.execute(
+                "UPDATE tickets SET ticket_kind='reported_failure' WHERE ticket_kind='failure'"
+            )
+            cursor.execute(
+                "UPDATE tickets SET ticket_kind='user_report' WHERE ticket_kind='fuzzy'"
+            )
+            cursor.execute(
+                "ALTER TABLE tickets MODIFY COLUMN ticket_kind VARCHAR(32) NOT NULL "
+                "DEFAULT 'reported_failure'"
+            )
+            cursor.execute(
+                "ALTER TABLE tickets MODIFY COLUMN request_id CHAR(32) NULL "
+                "COMMENT '关联失败请求；主动报障可为空'"
+            )
+            cursor.execute(
+                "ALTER TABLE ticket_agent_runs MODIFY COLUMN request_id CHAR(32) NULL "
+                "COMMENT '主动报障证据不足时可为空'"
+            )
+            cursor.execute(
+                """
+                CREATE TABLE IF NOT EXISTS ticket_evidence_links (
+                    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    ticket_id VARCHAR(40) NOT NULL,
+                    evidence_type VARCHAR(32) NOT NULL,
+                    evidence_ref VARCHAR(128) NOT NULL,
+                    source VARCHAR(32) NOT NULL DEFAULT 'user_provided',
+                    discovered_by VARCHAR(32) NOT NULL DEFAULT 'system',
+                    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+                    PRIMARY KEY (id),
+                    UNIQUE KEY uk_ticket_evidence_ref (ticket_id, evidence_type, evidence_ref),
+                    KEY idx_evidence_type_ref (evidence_type, evidence_ref),
+                    CONSTRAINT fk_ticket_evidence_ticket
+                        FOREIGN KEY (ticket_id) REFERENCES tickets(ticket_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """
+            )
+        connection.commit()
+
+
 def apply_m2_migration() -> None:
     """应用 M2 工单状态和 AgentRun 表迁移；可重复执行。"""
     migration_path = ROOT_DIR / "sql" / "migrations" / "003_agent_runs.sql"
@@ -144,6 +225,7 @@ def init_db() -> None:
 
     apply_m1_5_migration()
     apply_m2_migration()
+    apply_m3_migration()
 
 
 def ping() -> bool:
@@ -215,4 +297,21 @@ def get_request_failure(request_id: str) -> dict[str, Any] | None:
     with closing(connect()) as connection:
         with connection.cursor() as cursor:
             cursor.execute(sql, (request_id,))
+            return normalize_failure(cursor.fetchone())
+
+
+def find_failure_by_idempotency_key(idempotency_key: str) -> dict[str, Any] | None:
+    """从脱敏 business_context 中按幂等键反查最近一次失败证据。"""
+    sql = """
+        SELECT request_id, method, route, status_code, error_code,
+               error_summary, field_errors, observed_fields, missing_fields,
+               business_context, created_at
+        FROM request_failures
+        WHERE JSON_UNQUOTE(JSON_EXTRACT(business_context, '$.idempotency_key')) = %s
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1
+    """
+    with closing(connect()) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(sql, (idempotency_key,))
             return normalize_failure(cursor.fetchone())

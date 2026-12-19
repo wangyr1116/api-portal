@@ -21,7 +21,13 @@ CREATE TABLE IF NOT EXISTS request_failures (
 
 CREATE TABLE IF NOT EXISTS tickets (
     ticket_id VARCHAR(40) NOT NULL,
-    request_id CHAR(32) NOT NULL,
+    request_id CHAR(32) NULL,
+    ticket_kind VARCHAR(32) NOT NULL DEFAULT 'reported_failure'
+        COMMENT 'reported_failure=失败记录建单，user_report=主动报障',
+    submission_key VARCHAR(80) NULL COMMENT '同一次主动报障的客户端幂等键',
+    order_no VARCHAR(40) NULL,
+    refund_id VARCHAR(40) NULL,
+    idempotency_key VARCHAR(80) NULL,
     description TEXT NOT NULL,
     status VARCHAR(32) NOT NULL DEFAULT 'submitted'
         COMMENT 'submitted/investigating/pending_user_verification/resolved',
@@ -29,7 +35,10 @@ CREATE TABLE IF NOT EXISTS tickets (
     updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
     PRIMARY KEY (ticket_id),
     UNIQUE KEY uk_tickets_request_id (request_id),
+    UNIQUE KEY uk_tickets_submission_key (submission_key),
     KEY idx_tickets_status_created (status, created_at),
+    KEY idx_tickets_order_no (order_no),
+    KEY idx_tickets_refund_id (refund_id),
     CONSTRAINT fk_tickets_request_failure
         FOREIGN KEY (request_id) REFERENCES request_failures (request_id),
     CONSTRAINT chk_tickets_status
@@ -39,6 +48,21 @@ CREATE TABLE IF NOT EXISTS tickets (
             'pending_user_verification',
             'resolved'
         ))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS ticket_evidence_links (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    ticket_id VARCHAR(40) NOT NULL,
+    evidence_type VARCHAR(32) NOT NULL,
+    evidence_ref VARCHAR(128) NOT NULL,
+    source VARCHAR(32) NOT NULL DEFAULT 'user_provided',
+    discovered_by VARCHAR(32) NOT NULL DEFAULT 'system',
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_ticket_evidence_ref (ticket_id, evidence_type, evidence_ref),
+    KEY idx_evidence_type_ref (evidence_type, evidence_ref),
+    CONSTRAINT fk_ticket_evidence_ticket
+        FOREIGN KEY (ticket_id) REFERENCES tickets(ticket_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS sandbox_orders (
@@ -96,7 +120,7 @@ CREATE TABLE IF NOT EXISTS refund_requests (
 CREATE TABLE IF NOT EXISTS ticket_agent_runs (
     run_id VARCHAR(40) NOT NULL COMMENT 'Support Agent 生成的稳定诊断/复测运行 ID',
     ticket_id VARCHAR(40) NOT NULL,
-    request_id CHAR(32) NOT NULL,
+    request_id CHAR(32) NULL,
     task_id VARCHAR(64) NULL COMMENT 'Support Agent 的排障会话 ID；门户不维护其 Checkpoint',
     status VARCHAR(32) NOT NULL
         COMMENT 'running/replay_passed/replay_failed/blocked/failed',

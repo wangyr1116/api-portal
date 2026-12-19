@@ -58,6 +58,7 @@ def reset_all_data() -> None:
     with closing(connect()) as connection:
         with connection.cursor() as cursor:
             cursor.execute("SET FOREIGN_KEY_CHECKS = 0")
+            cursor.execute("TRUNCATE TABLE ticket_evidence_links")
             cursor.execute("TRUNCATE TABLE ticket_agent_runs")
             cursor.execute("TRUNCATE TABLE refund_requests")
             cursor.execute("TRUNCATE TABLE tickets")

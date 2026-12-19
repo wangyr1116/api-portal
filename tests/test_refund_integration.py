@@ -187,6 +187,12 @@ class RefundHttpIntegrationTest(unittest.TestCase):
         self.assertEqual(unknown.status_code, 404)
         self.assertEqual(unknown.json()["error_code"], "ORDER_NOT_FOUND")
 
+        closed_order = self.client.get("/api/sandbox/orders/ORDER-CLOSED-001")
+        self.assertEqual(closed_order.status_code, 200)
+        closed_order_data = closed_order.json()["data"]
+        self.assertFalse(closed_order_data["refundable"])
+        self.assertIn("关闭", closed_order_data["refund_block_reason"])
+
         closed = self.client.post(
             "/api/sandbox/refunds",
             headers={"Idempotency-Key": "it-closed"},

@@ -32,6 +32,8 @@ M1/M1.5 的完整退款教学、时序图和动手实验见
 
 ## 技术栈
 
+M3 支持主动报障页面 `/report`：用户可仅填写问题描述或业务标识，暂时没有失败请求编号；`submission_key` 保证同一次提交幂等。Support 的 `/m3` 可选择固定 Workflow 或动态 MCP Agent，保存调查证据及处理结果。自动复测仍要求工单绑定有效失败记录。旧数据库升级请执行 `python init_db.py`，该命令保留已有记录并应用增量迁移。对照评测使用独立 `api_portal_test` 数据库。
+
 - Python 3.13 + FastAPI + Pydantic
 - 原生 HTML/CSS/JavaScript，由同一个 FastAPI 服务托管
 - MySQL 8，PyMySQL 直连，不使用 ORM

@@ -134,6 +134,8 @@ def start_run(
                 existing = get_run(run_id)
                 if existing is not None:
                     connection.rollback()
+                    if existing["ticket_id"] != ticket_id:
+                        raise ValueError("run_id 已关联其他工单")
                     return existing, False
 
                 cursor.execute(
@@ -163,6 +165,8 @@ def start_run(
             if exc.args and exc.args[0] == DUPLICATE_ENTRY_ERRNO:
                 existing = get_run(run_id)
                 if existing is not None:
+                    if existing["ticket_id"] != ticket_id:
+                        raise ValueError("run_id 已关联其他工单")
                     return existing, False
             raise
 
