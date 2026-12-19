@@ -1,6 +1,25 @@
-# API 接入门户 M1 + M1.5 + M2
+# API 接入支持门户
 
-独立运行的 API 接入门户原型。
+面向 API 接入方提供订单查询、退款沙箱、失败证据采集和工单管理。与 [Support Agent](https://github.com/wangyr1116/support-agent) 和 [RAG](https://github.com/wangyr1116/rag-qa-system) 联动，支持从失败记录或自然语言报障到诊断、受控复测、回填与接入方确认的完整本地业务流程。
+
+## 核心设计
+
+- **交易一致性**：事务内使用 `SELECT ... FOR UPDATE` 读取最新余额，原子写入退款单并更新订单累计金额和状态。
+- **请求幂等**：同键同参数返回原退款单，同键不同参数返回冲突；工单通过唯一约束防止重复提交。
+- **证据关联**：明确失败工单绑定 `request_id`，主动报障允许缺少初始证据，并记录后续调查发现的业务标识。
+- **受控复测**：通过 `run_id` 关联工单，门户校验用例，使用隔离订单或原幂等参数验证业务状态。接入方确认后结案。
+
+## 联动演示
+
+| 页面 | 功能 |
+|---|---|
+| [门户首页](http://127.0.0.1:8010/) | 查询订单、申请退款、从失败记录创建工单 |
+| [主动报障](http://127.0.0.1:8010/report) | 描述问题、查看证据和诊断结果、确认结案 |
+| [Support 工作台](http://127.0.0.1:8020/m3) | 选择固定 Workflow 或动态 Agent，查看轨迹与复测 |
+
+三个服务的启动和对照实验见 [Support README](https://github.com/wangyr1116/support-agent#三服务联动演示)。门户已通过 28 项自动化测试，包括 MySQL 并发退款、回滚、幂等重放和模糊工单状态迁移。本地退款仅使用合成测试数据。
+
+## 业务演进
 
 M1 验证“参数校验失败 → 脱敏证据 → 工单 → 幂等建单”：
 
@@ -30,9 +49,9 @@ M1/M1.5 的完整退款教学、时序图和动手实验见
 [`docs/M1_5_REFUND_GUIDE.md`](docs/M1_5_REFUND_GUIDE.md)；M2 架构、启动、验收和面试说明见
 [`docs/M2_AGENT_WORKFLOW_GUIDE.md`](docs/M2_AGENT_WORKFLOW_GUIDE.md)。
 
-## 技术栈
-
 M3 支持主动报障页面 `/report`：用户可仅填写问题描述或业务标识，暂时没有失败请求编号；`submission_key` 保证同一次提交幂等。Support 的 `/m3` 可选择固定 Workflow 或动态 MCP Agent，保存调查证据及处理结果。自动复测仍要求工单绑定有效失败记录。旧数据库升级请执行 `python init_db.py`，该命令保留已有记录并应用增量迁移。对照评测使用独立 `api_portal_test` 数据库。
+
+## 技术栈
 
 - Python 3.13 + FastAPI + Pydantic
 - 原生 HTML/CSS/JavaScript，由同一个 FastAPI 服务托管
@@ -122,7 +141,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe init_db.py
 ```
 
-`init_db.py` 会创建 `api_portal` 数据库以及 `request_failures`、`tickets` 两张表，可重复执行。
+`init_db.py` 会初始化配置的数据库、业务表及工单证据表，并应用增量迁移，可重复执行。首次准备退款沙箱数据请按下文退款演示章节执行初始化步骤；重置脚本会清理退款沙箱数据，请使用专门的演示数据库。
 
 ## 3. 启动服务
 
