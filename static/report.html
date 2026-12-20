@@ -117,7 +117,7 @@ async function loadTickets(){
   tickets=await api('/api/tickets');
   document.getElementById('list').innerHTML=tickets.map(t=>`
     <button class="ticket ${currentId===t.ticket_id?'active':''}" onclick="showDetail('${t.ticket_id}')">
-      <span class="badge ${t.ticket_kind==='user_report'?'user':''}">${t.ticket_kind==='user_report'?'主动报障':'失败建单'}</span>
+      <span class="badge ${t.ticket_kind==='user_report'?'user':''}">${t.ticket_kind==='async_refund'?'异步退款异常':t.ticket_kind==='user_report'?'主动报障':'失败建单'}</span>
       <b>${esc(t.ticket_id)}</b> · ${esc(t.status)}
       <small>${esc(t.description)}</small>
     </button>`).join('') || '暂无工单';
@@ -137,11 +137,12 @@ async function showDetail(id){
   const links=(t.evidence_links||[]).map(x=>`<tr><td>${esc(x.evidence_type)}</td><td>${esc(x.evidence_ref)}</td><td>${esc(x.source)}</td><td>${esc(x.discovered_by)}</td></tr>`).join('');
   const runRows=(runs||[]).slice().reverse().map(r=>`<tr><td>${esc(r.run_id)}</td><td>${esc(r.status)}</td><td>${esc(r.action)}</td><td>${esc(r.replay_case||'-')}</td></tr>`).join('');
   document.getElementById('detail').innerHTML=`
-    <p><span class="badge ${t.ticket_kind==='user_report'?'user':''}">${t.ticket_kind==='user_report'?'主动报障':'失败建单'}</span>
+    <p><span class="badge ${t.ticket_kind==='user_report'?'user':''}">${t.ticket_kind==='async_refund'?'异步退款异常':t.ticket_kind==='user_report'?'主动报障':'失败建单'}</span>
        <span class="badge">${esc(t.status)}</span></p>
     <p><b>${esc(t.ticket_id)}</b></p>
     <p>${esc(t.description)}</p>
     <p class="muted">订单：${esc(t.order_no||'-')}；退款：${esc(t.refund_id||'-')}；请求：${esc(t.request_id||'-')}；幂等键：${esc(t.idempotency_key||'-')}</p>
+    ${t.async_refund_evidence?`<h2>退款及任务证据</h2><pre>${esc(JSON.stringify(t.async_refund_evidence,null,2))}</pre>`:''}
     <h2>证据关联</h2>
     <table><thead><tr><th>类型</th><th>标识</th><th>来源</th><th>发现方</th></tr></thead><tbody>${links||'<tr><td colspan=4 class=muted>暂无</td></tr>'}</tbody></table>
     <h2 style="margin-top:16px">Agent / Workflow 运行</h2>

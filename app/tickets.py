@@ -67,6 +67,8 @@ def get_ticket(ticket_id: str) -> dict[str, Any] | None:
             ticket = _serialize_ticket(cursor.fetchone())
     if ticket is not None:
         ticket["evidence_links"] = list_evidence_links(ticket_id)
+        if ticket.get("ticket_kind") == "async_refund":
+            ticket["async_refund_evidence"] = async_refund_evidence(ticket["refund_id"])
     return ticket
 
 
@@ -114,7 +116,7 @@ def verify_ticket(ticket_id: str, result: str) -> tuple[dict[str, Any] | None, b
         try:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    "SELECT ticket_id, status FROM tickets WHERE ticket_id=%s FOR UPDATE",
+                    "SELECT ticket_id, status, ticket_kind, refund_id FROM tickets WHERE ticket_id=%s FOR UPDATE",
                     (ticket_id,),
                 )
                 row = cursor.fetchone()
@@ -125,6 +127,13 @@ def verify_ticket(ticket_id: str, result: str) -> tuple[dict[str, Any] | None, b
                 if row["status"] not in expected:
                     connection.rollback()
                     return get_ticket(ticket_id), False
+
+                if row["ticket_kind"] == "async_refund" and result == "confirmed":
+                    cursor.execute("SELECT status FROM m5_refund_requests WHERE refund_id=%s", (row["refund_id"],))
+                    refund = cursor.fetchone()
+                    if not refund or refund["status"] not in {"succeeded", "failed"}:
+                        connection.rollback()
+                        return get_ticket(ticket_id), False
 
                 cursor.execute(
                     "UPDATE tickets SET status=%s WHERE ticket_id=%s",
@@ -230,6 +239,46 @@ def _add_identifier_links(
             )
 
 
+def create_async_refund_ticket(cursor, refund_id: str, reason: str) -> str | None:
+    """Create one incident per M5 refund inside the caller's transaction."""
+    cursor.execute("SELECT refund_id, order_no FROM m5_refund_requests WHERE refund_id=%s", (refund_id,))
+    refund = cursor.fetchone()
+    if refund is None:
+        return None
+    key = f"m5-incident:{refund_id}"
+    ticket_id = _generate_ticket_id()
+    cursor.execute(
+        """INSERT INTO tickets (ticket_id, ticket_kind, submission_key, order_no, refund_id, description, status)
+           VALUES (%s, 'async_refund', %s, %s, %s, %s, 'submitted')
+           ON DUPLICATE KEY UPDATE ticket_id=ticket_id""",
+        (ticket_id, key, refund["order_no"], refund_id, f"异步退款异常：{reason}。请核对渠道结果、任务及金额状态。"),
+    )
+    cursor.execute("SELECT ticket_id, ticket_kind, refund_id FROM tickets WHERE submission_key=%s", (key,))
+    ticket = cursor.fetchone()
+    if not ticket or ticket["ticket_kind"] != "async_refund" or ticket["refund_id"] != refund_id:
+        raise RuntimeError("异步退款工单关联冲突")
+    _add_identifier_links(cursor, ticket["ticket_id"], order_no=refund["order_no"], refund_id=refund_id,
+                          source="discovered", discovered_by="system")
+    return ticket["ticket_id"]
+
+
+def async_refund_evidence(refund_id: str) -> dict | None:
+    """Read only the linked refund, order and compact operational evidence."""
+    with closing(connect()) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT refund_id,order_no,amount_minor,currency,status,channel_refund_id,last_error_code,attempt_count,query_count FROM m5_refund_requests WHERE refund_id=%s", (refund_id,))
+            refund = cursor.fetchone()
+            if not refund:
+                return None
+            cursor.execute("SELECT order_no,total_amount_minor,reserved_amount_minor,settled_amount_minor FROM m5_wallet_orders WHERE order_no=%s", (refund["order_no"],))
+            order = cursor.fetchone()
+            cursor.execute("SELECT direction,http_status,ok,error_code,created_at FROM m5_refund_attempts WHERE refund_id=%s ORDER BY attempt_id DESC LIMIT 8", (refund_id,))
+            attempts = [_serialize_ticket(row) for row in cursor.fetchall()]
+            cursor.execute("SELECT job_id,job_type,status,attempts,last_error_code FROM m5_jobs WHERE aggregate_type='refund' AND aggregate_id=%s ORDER BY id DESC LIMIT 8", (refund_id,))
+            jobs = list(cursor.fetchall())
+    return {"refund": refund, "order": order, "attempts": attempts, "jobs": jobs}
+
+
 def get_ticket_by_submission_key(submission_key: str) -> dict[str, Any] | None:
     with closing(connect()) as connection:
         with connection.cursor() as cursor:
@@ -318,6 +367,8 @@ def create_user_report(
         if existing is not None:
             return existing, False
 
+    if submission_key and submission_key.startswith("m5-incident:"):
+        raise ValueError("该提交键前缀由系统保留")
     if submission_key:
         existing = get_ticket_by_submission_key(submission_key)
         if existing is not None:

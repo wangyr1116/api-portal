@@ -30,6 +30,7 @@ from .db import connect, split_schema_statements
 from .m5_jobs import enqueue_job
 from .observability import REQUEST_ID_HEADER, get_request_id, tracing_headers
 from .refunds import canonical_request_hash
+from .tickets import create_async_refund_ticket
 
 ACTIVE_STATUSES = {"pending", "processing", "unknown"}
 TERMINAL_STATUSES = {"succeeded", "failed"}
@@ -422,6 +423,8 @@ def _apply_terminal_locked(
         )
 
     _add_state_event(cursor, refund_id, current, target_status, reason, source)
+    if target_status == "unknown":
+        create_async_refund_ticket(cursor, refund_id, error_code or reason)
     return True, "applied"
 
 

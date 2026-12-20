@@ -15,7 +15,7 @@ python -m uvicorn app.main:app --port 8010
 
 其他两个终端设置相同 DB_NAME/DB_PORT，分别运行 `python -m uvicorn app.main:m5_channel_app --port 8022` 和 `python scripts/run_m5_worker.py --loop`，门户及 Worker 默认渠道地址为本地 8022（可设置 M5_CHANNEL_BASE_URL）。在门户 `/docs` 使用 `/api/m5/orders`、`/api/m5/refunds`、`/api/m5/jobs` 查看完整链路；回调及对账演示见 [异步退款报告](docs/M5_ASYNC_REFUND_REPORT.md)。测试脚本 `scripts/verify_m5_async_refunds.py`、`verify_m5_job_queue.py`、`verify_m5_job_trace.py`、`verify_m5_dead_letter_replay.py`、`verify_m5_observability.py` 各自创建隔离数据库。
 
-MySQL 事务同时保存退款预占与 Outbox 任务，Worker 使用行锁、租约、退避与死信；过期 Worker 的完成/失败更新受领取者及领取时间条件保护。实际验收：既有测试 28 项，退款 8/8、队列 7/7、任务 Trace 7/7、死信 7/7、日志 6/6。模拟渠道使用合成数据；M5 退款表与原工单沙箱为不同业务入口，未实现 M5 退款自动生成工单。当前无外部 MQ、Redis 或全服务容器部署。
+MySQL 事务同时保存退款预占与 Outbox 任务，Worker 使用行锁、租约、退避与死信；过期 Worker 的完成/失败更新受领取者及领取时间条件保护。实际验收：既有测试 28 项，退款 8/8、队列 7/7、任务 Trace 7/7、死信 7/7、日志 6/6。模拟渠道使用合成数据；M5 异步退款通过退款号关联原工单系统，unknown 或退款任务耗尽重试时自动幂等建单。Support 从工单详情读取原退款、订单金额、渠道调用和任务证据；退款终态核验后由接入方确认结案。当前无外部 MQ、Redis 或全服务容器部署。
 
 
 ## 核心设计
@@ -407,3 +407,9 @@ Agent 不得自行指定任意 URL/SQL/退款金额/新幂等键，也不得直�
 在相邻目录克隆 api-portal、rag-qa-system 和 support-agent（本地目录命名为 `support-agent-ticket-rules`）。在 Portal 根目录运行 `docker compose -f compose.m5.yml config`，再运行 `docker compose -f compose.m5.yml up --build`。本地入口为 18010（门户）、18000（RAG）、18020（Support）。MySQL、Redis、模拟渠道和 Worker 使用内部网络，数据保存在命名卷中。模型首次下载需要网络；需要模型时从当前 shell 注入 `DEEPSEEK_API_KEY`。
 
 当前配置已通过实际 Docker Compose CLI config 校验。Windows Docker Desktop 安装启用 Hyper-V 后需重启系统，尚未验证镜像构建与容器联调。
+
+## 异步退款工单闭环
+
+按 M5 启动门户、模拟渠道、Worker、RAG 和 Support。门户 `/docs` 创建一张测试订单，再用 `scenario=timeout_then_success` 创建退款并调用 `/api/m5/refunds/{refund_id}/submit`（也可由 Worker 消费）。退款进入 unknown 时自动生成 `async_refund` 工单，重复异常归并到同一退款工单。在 Support `/m3` 运行 Workflow 或 Hybrid 查看真实证据，处理中保持 investigating。对原退款执行 `/query` 或由 Worker 查询后，再运行诊断，门户校验终态并进入待确认。门户 `/report` 选择该工单确认结案。Agent 无权发起新退款；当前自动建单针对 unknown 与退款作业死信，正常业务拒绝不自动报警。
+
+跨服务验收脚本位于 Support `scripts/verify_m5_cross_service_trace.py`，独立 MySQL 库已实测 13/13（新增闭环 7/7）。

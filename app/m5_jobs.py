@@ -364,6 +364,9 @@ def retry_or_dead(
                             attempts, code, message,
                         ),
                     )
+                    if job.get("aggregate_type") == "refund":
+                        from .tickets import create_async_refund_ticket
+                        create_async_refund_ticket(cursor, job["aggregate_id"], f"任务 {job['job_type']} 重试耗尽")
                     status = "dead"
                     available_at = None
                 else:

@@ -460,6 +460,8 @@ def create_portal_ticket(payload: TicketCreateRequest):
                 refund_id=payload.refund_id,
                 idempotency_key=payload.idempotency_key,
             )
+    except ValueError as exc:
+        return JSONResponse(status_code=422, content={"ok": False, "error": str(exc)})
     except LookupError:
         return JSONResponse(
             status_code=404,

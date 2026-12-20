@@ -106,7 +106,7 @@ def list_runs(ticket_id: str) -> list[dict[str, Any]]:
 def _get_ticket(cursor, ticket_id: str, *, for_update: bool = False):
     suffix = " FOR UPDATE" if for_update else ""
     cursor.execute(
-        f"SELECT ticket_id, request_id, status FROM tickets WHERE ticket_id=%s{suffix}",
+        f"SELECT ticket_id, request_id, status, ticket_kind, refund_id FROM tickets WHERE ticket_id=%s{suffix}",
         (ticket_id,),
     )
     return cursor.fetchone()
@@ -244,6 +244,11 @@ def finalize_run(
                 ticket_changed = False
                 target_status = TICKET_TRANSITIONS[status]
                 ticket = _get_ticket(cursor, run_row["ticket_id"], for_update=True)
+                if ticket is not None and ticket["ticket_kind"] == "async_refund":
+                    # Confirm only against the portal-owned terminal refund state; no replay required.
+                    cursor.execute("SELECT status FROM m5_refund_requests WHERE refund_id=%s", (ticket["refund_id"],))
+                    refund = cursor.fetchone()
+                    target_status = ("pending_user_verification" if refund and refund["status"] in {"succeeded", "failed"} and status == "blocked" and (action or "").endswith("_query_only") else "investigating")
                 if ticket is not None and ticket["status"] != "resolved":
                     # pending_user_verification 收到新的失败/阻断时回到 investigating；
                     # 相同通过结果重复到达时保持 pending，不产生无意义更新。
