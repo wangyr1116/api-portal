@@ -401,3 +401,9 @@ $env:RAG_BASE_URL="http://127.0.0.1:9"
 门户管理工单、退款沙箱、失败证据和 AgentRun 审计；Support Agent 使用自己的 SQLite 保存排障会话、工具轨迹和回填重试状态。两者通过 HTTP 契约集成，Support 不直接连接门户 MySQL。
 
 Agent 不得自行指定任意 URL/SQL/退款金额/新幂等键，也不得直接修改原工单订单；写复测只能调用门户预定义 case，并由门户完成事务、行锁、幂等和状态校验。
+
+## Docker Compose 完整本地编排（待容器环境实跑）
+
+在相邻目录克隆 api-portal、rag-qa-system 和 support-agent（本地目录命名为 `support-agent-ticket-rules`）。在 Portal 根目录运行 `docker compose -f compose.m5.yml config`，再运行 `docker compose -f compose.m5.yml up --build`。本地入口为 18010（门户）、18000（RAG）、18020（Support）。MySQL、Redis、模拟渠道和 Worker 使用内部网络，数据保存在命名卷中。模型首次下载需要网络；需要模型时从当前 shell 注入 `DEEPSEEK_API_KEY`。
+
+当前配置已通过实际 Docker Compose CLI config 校验。Windows Docker Desktop 安装启用 Hyper-V 后需重启系统，尚未验证镜像构建与容器联调。

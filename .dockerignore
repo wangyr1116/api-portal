@@ -1,0 +1,17 @@
+.git
+.env
+.env.*
+.venv*
+__pycache__
+**/__pycache__
+.pytest_cache
+.mysql*
+*.db
+**/*.db
+**/*.db-*
+**/*.log
+**/*.jsonl
+!demo_request_logs.jsonl
+**/m4_results*.json
+**/m5_retrieval_results.json
+tmp

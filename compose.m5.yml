@@ -1,0 +1,94 @@
+name: support-m5
+x-portal-env: &portal-env
+  DB_HOST: mysql
+  DB_PORT: "3306"
+  DB_USER: root
+  DB_PASSWORD: local-only-password
+  DB_NAME: api_portal_m5
+  M5_CHANNEL_BASE_URL: http://channel:8022
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: local-only-password
+      MYSQL_DATABASE: api_portal_m5
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: [CMD, mysqladmin, ping, -h, localhost]
+      interval: 5s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      retries: 10
+  init:
+    build: .
+    environment: *portal-env
+    command: [python, init_db.py]
+    depends_on:
+      mysql:
+        condition: service_healthy
+  channel:
+    build: .
+    environment: *portal-env
+    command: [uvicorn, app.main:m5_channel_app, --host, 0.0.0.0, --port, "8022"]
+    depends_on:
+      init:
+        condition: service_completed_successfully
+  portal:
+    build: .
+    environment: *portal-env
+    ports: ["127.0.0.1:18010:8010"]
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      channel:
+        condition: service_started
+  worker:
+    build: .
+    environment: *portal-env
+    command: [python, scripts/run_m5_worker.py, --loop]
+    depends_on:
+      portal:
+        condition: service_started
+      channel:
+        condition: service_started
+  rag:
+    build: ../rag-qa-system
+    environment:
+      RAG_CORPUS: refund
+      RAG_KNOWLEDGE_DB: /state/knowledge.db
+      RAG_REDIS_URL: redis://redis:6379/0
+      HF_HOME: /models
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+    volumes:
+      - rag_data:/state
+      - model_data:/models
+    ports: ["127.0.0.1:18000:8000"]
+    depends_on:
+      redis:
+        condition: service_healthy
+  support:
+    build: ../support-agent-ticket-rules
+    environment:
+      PORTAL_BASE_URL: http://portal:8010
+      RAG_BASE_URL: http://rag:8000
+      M2_DB_PATH: /state/m2.db
+      TASK_DB_PATH: /state/agent_tasks.db
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+    volumes:
+      - support_data:/state
+    ports: ["127.0.0.1:18020:8020"]
+    depends_on:
+      portal:
+        condition: service_started
+      rag:
+        condition: service_started
+volumes:
+  mysql_data:
+  rag_data:
+  model_data:
+  support_data:
