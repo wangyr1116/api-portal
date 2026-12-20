@@ -2,6 +2,22 @@
 
 面向 API 接入方提供订单查询、退款沙箱、失败证据采集和工单管理。与 [Support Agent](https://github.com/wangyr1116/support-agent) 和 [RAG](https://github.com/wangyr1116/rag-qa-system) 联动，支持从失败记录或自然语言报障到诊断、受控复测、回填与接入方确认的完整本地业务流程。
 
+## M5 异步退款与任务恢复（本地沙箱）
+
+使用同一个测试数据库启动门户、模拟支付渠道和 Worker。先运行 `python init_db.py` 应用 M1–M5 迁移。示例 PowerShell：
+
+```powershell
+$env:DB_NAME='api_portal_m5'
+$env:DB_PORT='3307'
+python init_db.py
+python -m uvicorn app.main:app --port 8010
+```
+
+其他两个终端设置相同 DB_NAME/DB_PORT，分别运行 `python -m uvicorn app.main:m5_channel_app --port 8022` 和 `python scripts/run_m5_worker.py --loop`，门户及 Worker 默认渠道地址为本地 8022（可设置 M5_CHANNEL_BASE_URL）。在门户 `/docs` 使用 `/api/m5/orders`、`/api/m5/refunds`、`/api/m5/jobs` 查看完整链路；回调及对账演示见 [异步退款报告](docs/M5_ASYNC_REFUND_REPORT.md)。测试脚本 `scripts/verify_m5_async_refunds.py`、`verify_m5_job_queue.py`、`verify_m5_job_trace.py`、`verify_m5_dead_letter_replay.py`、`verify_m5_observability.py` 各自创建隔离数据库。
+
+MySQL 事务同时保存退款预占与 Outbox 任务，Worker 使用行锁、租约、退避与死信；过期 Worker 的完成/失败更新受领取者及领取时间条件保护。实际验收：既有测试 28 项，退款 8/8、队列 7/7、任务 Trace 7/7、死信 7/7、日志 6/6。模拟渠道使用合成数据；M5 退款表与原工单沙箱为不同业务入口，未实现 M5 退款自动生成工单。当前无外部 MQ、Redis 或全服务容器部署。
+
+
 ## 核心设计
 
 - **交易一致性**：事务内使用 `SELECT ... FOR UPDATE` 读取最新余额，原子写入退款单并更新订单累计金额和状态。

@@ -51,11 +51,19 @@ from .agent_runs import (
     start_run,
 )
 from .agent_replay import ReplayCaseConflict, ReplayCaseNotFound, execute_replay_case
+from .m5_async_refunds import channel_app as m5_channel_app
+from .m5_async_refunds import router as m5_router
+from .m5_jobs import router as m5_jobs_router
+from .observability import instrument_app, setup_logging
 
+setup_logging("api-portal")
 logger = logging.getLogger("api_portal")
-logging.basicConfig(level=logging.INFO)
 
 app = FastAPI(title="API 接入门户 M1.5", version="0.2.0")
+instrument_app(app, service="api-portal")
+instrument_app(m5_channel_app, service="m5-mock-channel")
+app.include_router(m5_router)
+app.include_router(m5_jobs_router)
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 SANDBOX_REGISTRATION_PATH = "/api/sandbox/registrations"
