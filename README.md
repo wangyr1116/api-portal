@@ -14,7 +14,7 @@ flowchart TD
     D --> E[Support Workflow/Agent 只读诊断]
     E --> F[查询退款、订单、任务与 RAG 资料]
     F --> G[主动查询、原 Worker 重试或对账补偿]
-    G --> H[退款到达终态，工单进入待确认]
+    G --> H[退款终态核验与诊断回填，工单待确认]
     H --> I[接入方显式 confirmed 后工单 resolved]
 ```
 
@@ -22,7 +22,7 @@ flowchart TD
 
 ```powershell
 # 在仓库根目录执行
-docker compose -f compose.m5.yml up -d
+docker compose -f compose.m5.yml up -d --build
 
 # 重启前：RAG/Redis、退款 unknown、自动建单、查询结算、Support 诊断和人工确认
 python scripts/verify_m5_docker_compose.py pre
@@ -35,7 +35,7 @@ docker compose -f compose.m5.yml up -d
 python scripts/verify_m5_docker_compose.py post
 ```
 
-验收报告见 [`docs/M5_DOCKER_DEPLOYMENT_REPORT.md`](docs/M5_DOCKER_DEPLOYMENT_REPORT.md)，机器可读结果和日志见 [`docs/m5_docker_acceptance/`](docs/m5_docker_acceptance/)。Compose 包含 MySQL、Redis、RAG、Portal、Channel、Worker、Support 和一次性初始化任务；宿主机入口为 RAG `127.0.0.1:18000`、Portal `127.0.0.1:18010`、Support `127.0.0.1:18020`。
+验收报告见 [`docs/M5_DOCKER_DEPLOYMENT_REPORT.md`](docs/M5_DOCKER_DEPLOYMENT_REPORT.md)，机器可读验收结果见 [`docs/m5_docker_acceptance/`](docs/m5_docker_acceptance/)。Compose 包含 MySQL、Redis、RAG、Portal、Channel、Worker、Support 和一次性初始化任务；宿主机入口为 RAG `127.0.0.1:18000`、Portal `127.0.0.1:18010`、Support `127.0.0.1:18020`。
 
 当前部署结论限定为**单机 Docker Compose、命名卷持久化和本地黑盒冒烟**，不代表 Kubernetes、多实例高可用、真实支付流量或生产监控告警。Portal 的可靠任务机制是 MySQL Transactional Outbox/任务表，不是外部 MQ；Redis 用于 RAG 检索缓存，不是退款消息队列。
 
@@ -439,11 +439,11 @@ $env:RAG_BASE_URL="http://127.0.0.1:9"
 
 Agent 不得自行指定任意 URL/SQL/退款金额/新幂等键，也不得直接修改原工单订单；写复测只能调用门户预定义 case，并由门户完成事务、行锁、幂等和状态校验。
 
-## Docker Compose 完整本地编排（待容器环境实跑）
+## Docker Compose 完整本地编排
 
 在相邻目录克隆 api-portal、rag-qa-system 和 support-agent（本地目录命名为 `support-agent-ticket-rules`）。在 Portal 根目录运行 `docker compose -f compose.m5.yml config`，再运行 `docker compose -f compose.m5.yml up --build`。本地入口为 18010（门户）、18000（RAG）、18020（Support）。MySQL、Redis、模拟渠道和 Worker 使用内部网络，数据保存在命名卷中。模型首次下载需要网络；需要模型时从当前 shell 注入 `DEEPSEEK_API_KEY`。
 
-当前配置已通过实际 Docker Compose CLI config 校验。Windows Docker Desktop 安装启用 Hyper-V 后需重启系统，尚未验证镜像构建与容器联调。
+配置、镜像构建、业务联调及命名卷恢复已验证，详见 [部署验收报告](docs/M5_DOCKER_DEPLOYMENT_REPORT.md)。
 
 ## 异步退款工单闭环
 
