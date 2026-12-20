@@ -1,0 +1,191 @@
+{
+  "schema": "m5-docker-compose-smoke-v1",
+  "phase": "post",
+  "started_at": "2026-12-20T18:12:11",
+  "finished_at": "2026-12-20T18:12:25",
+  "passed": 7,
+  "total": 7,
+  "state": {
+    "run_id": "20261220181140-43e70a78",
+    "marker": "DOCKER-M5-36E4D468E0",
+    "phase": "pre",
+    "rag_doc_id": "doc_b837cc6f9026b6d6",
+    "rag_question": "DOCKER-M5-36E4D468E0 退款超时后应该如何恢复？",
+    "redis_keys_after_search": 2,
+    "order_no": "D2026122018114043e70a78",
+    "idempotency_key": "docker-idem-20261220181140-43e70a78",
+    "refund_id": "M5R20261220101142867106316c1af0",
+    "ticket_id": "T2026122010114451747261bb3be4",
+    "support_run_id": "m3run-7e17eaf1614048939dfc05fcdca9e19d",
+    "pre_completed_at": "2026-12-20T18:11:46",
+    "post_completed_at": "2026-12-20T18:12:25"
+  },
+  "checks": [
+    {
+      "name": "restart_container_http_health",
+      "passed": true,
+      "checked_at": "2026-12-20T18:12:23",
+      "rag": {
+        "ok": true,
+        "status": 200,
+        "url": "http://127.0.0.1:18000/health"
+      },
+      "portal": {
+        "ok": true,
+        "status": 200,
+        "url": "http://127.0.0.1:18010/api/health"
+      },
+      "support": {
+        "ok": true,
+        "status": 200,
+        "url": "http://127.0.0.1:18020/docs"
+      }
+    },
+    {
+      "name": "rag_sqlite_document_volume_persisted",
+      "passed": true,
+      "checked_at": "2026-12-20T18:12:23",
+      "http_status": 200,
+      "doc_id": "doc_b837cc6f9026b6d6",
+      "document_count": 7
+    },
+    {
+      "name": "rag_index_searchable_after_restart",
+      "passed": true,
+      "checked_at": "2026-12-20T18:12:23",
+      "http_status": 200,
+      "marker_hit": true
+    },
+    {
+      "name": "redis_cache_repopulated_after_restart",
+      "passed": true,
+      "checked_at": "2026-12-20T18:12:25",
+      "redis_dbsize": 1
+    },
+    {
+      "name": "mysql_refund_terminal_state_persisted",
+      "passed": true,
+      "checked_at": "2026-12-20T18:12:25",
+      "refund_id": "M5R20261220101142867106316c1af0",
+      "refund": {
+        "refund_id": "M5R20261220101142867106316c1af0",
+        "order_no": "D2026122018114043e70a78",
+        "idempotency_key": "docker-idem-20261220181140-43e70a78",
+        "request_hash": "abf35e57173a55389efe7006d43bbedd1eb74b4b8cc081002215ba2ae8bd1218",
+        "amount_minor": 3000,
+        "currency": "CNY",
+        "status": "succeeded",
+        "channel_refund_id": "CH3fe098b47c5a34108ba0",
+        "channel_scenario": "timeout_then_success",
+        "attempt_count": 1,
+        "query_count": 1,
+        "next_retry_at": null,
+        "last_error_code": null,
+        "last_error_message": null,
+        "channel_event_seq": 0,
+        "succeeded_at": "2026-12-20T10:11:44",
+        "failed_at": null,
+        "created_at": "2026-12-20T10:11:42.868265",
+        "updated_at": "2026-12-20T10:11:44.952326"
+      }
+    },
+    {
+      "name": "mysql_ticket_resolved_state_persisted",
+      "passed": true,
+      "checked_at": "2026-12-20T18:12:25",
+      "ticket_id": "T2026122010114451747261bb3be4",
+      "ticket": {
+        "ticket_id": "T2026122010114451747261bb3be4",
+        "request_id": null,
+        "ticket_kind": "async_refund",
+        "submission_key": "m5-incident:M5R20261220101142867106316c1af0",
+        "order_no": "D2026122018114043e70a78",
+        "refund_id": "M5R20261220101142867106316c1af0",
+        "idempotency_key": null,
+        "description": "异步退款异常：GATEWAY_TIMEOUT。请核对渠道结果、任务及金额状态。",
+        "status": "resolved",
+        "created_at": "2026-12-20T10:11:44.517570",
+        "updated_at": "2026-12-20T10:11:46.641338",
+        "evidence_links": [
+          {
+            "id": 9,
+            "ticket_id": "T2026122010114451747261bb3be4",
+            "evidence_type": "order",
+            "evidence_ref": "D2026122018114043e70a78",
+            "source": "discovered",
+            "discovered_by": "system",
+            "created_at": "2026-12-20T10:11:44.517989"
+          },
+          {
+            "id": 10,
+            "ticket_id": "T2026122010114451747261bb3be4",
+            "evidence_type": "refund",
+            "evidence_ref": "M5R20261220101142867106316c1af0",
+            "source": "discovered",
+            "discovered_by": "system",
+            "created_at": "2026-12-20T10:11:44.518154"
+          }
+        ],
+        "async_refund_evidence": {
+          "refund": {
+            "refund_id": "M5R20261220101142867106316c1af0",
+            "order_no": "D2026122018114043e70a78",
+            "amount_minor": 3000,
+            "currency": "CNY",
+            "status": "succeeded",
+            "channel_refund_id": "CH3fe098b47c5a34108ba0",
+            "last_error_code": null,
+            "attempt_count": 1,
+            "query_count": 1
+          },
+          "order": {
+            "order_no": "D2026122018114043e70a78",
+            "total_amount_minor": 8000,
+            "reserved_amount_minor": 0,
+            "settled_amount_minor": 3000
+          },
+          "attempts": [
+            {
+              "direction": "query",
+              "http_status": 200,
+              "ok": 1,
+              "error_code": null,
+              "created_at": "2026-12-20T10:11:44.952724"
+            },
+            {
+              "direction": "submit",
+              "http_status": 504,
+              "ok": 0,
+              "error_code": "CHANNEL_UNKNOWN",
+              "created_at": "2026-12-20T10:11:44.518542"
+            }
+          ],
+          "jobs": [
+            {
+              "job_id": "M5JOB20261220101144527960718357a6",
+              "job_type": "query_refund",
+              "status": "succeeded",
+              "attempts": 1,
+              "last_error_code": null
+            },
+            {
+              "job_id": "M5JOB20261220101142869073bb4f2bfa",
+              "job_type": "submit_refund",
+              "status": "succeeded",
+              "attempts": 1,
+              "last_error_code": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "support_sqlite_diagnosis_run_persisted",
+      "passed": true,
+      "checked_at": "2026-12-20T18:12:25",
+      "http_status": 200,
+      "run_id": "m3run-7e17eaf1614048939dfc05fcdca9e19d",
+      "callback_status": "synced"
+    }
+  ]
+}

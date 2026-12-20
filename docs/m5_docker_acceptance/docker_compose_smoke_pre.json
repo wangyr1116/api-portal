@@ -1,0 +1,415 @@
+{
+  "schema": "m5-docker-compose-smoke-v1",
+  "phase": "pre",
+  "started_at": "2026-12-20T18:11:40",
+  "finished_at": "2026-12-20T18:11:46",
+  "passed": 14,
+  "total": 14,
+  "state": {
+    "run_id": "20261220181140-43e70a78",
+    "marker": "DOCKER-M5-36E4D468E0",
+    "phase": "pre",
+    "rag_doc_id": "doc_b837cc6f9026b6d6",
+    "rag_question": "DOCKER-M5-36E4D468E0 退款超时后应该如何恢复？",
+    "redis_keys_after_search": 2,
+    "order_no": "D2026122018114043e70a78",
+    "idempotency_key": "docker-idem-20261220181140-43e70a78",
+    "refund_id": "M5R20261220101142867106316c1af0",
+    "ticket_id": "T2026122010114451747261bb3be4",
+    "support_run_id": "m3run-7e17eaf1614048939dfc05fcdca9e19d",
+    "pre_completed_at": "2026-12-20T18:11:46",
+    "post_completed_at": "2026-12-20T18:11:12"
+  },
+  "checks": [
+    {
+      "name": "container_http_health",
+      "passed": true,
+      "checked_at": "2026-12-20T18:11:41",
+      "rag": {
+        "ok": true,
+        "status": 200,
+        "url": "http://127.0.0.1:18000/health"
+      },
+      "portal": {
+        "ok": true,
+        "status": 200,
+        "url": "http://127.0.0.1:18010/api/health"
+      },
+      "support": {
+        "ok": true,
+        "status": 200,
+        "url": "http://127.0.0.1:18020/docs"
+      }
+    },
+    {
+      "name": "rag_dynamic_document_ingest",
+      "passed": true,
+      "checked_at": "2026-12-20T18:11:41",
+      "http_status": 200,
+      "doc_id": "doc_b837cc6f9026b6d6",
+      "response": {
+        "doc_id": "doc_b837cc6f9026b6d6",
+        "source": "docker-smoke-20261220181140-43e70a78.md",
+        "title": "Docker 部署恢复验收知识条目",
+        "version": "docker-smoke-v1",
+        "domain": "refund",
+        "source_type": "docker_acceptance",
+        "source_url": null,
+        "content_hash": "ede2969d689d1c0a2e470581247d67dc0ad2e7aea787eed11f795e3cbbcc2c85",
+        "status": "active",
+        "chunk_count": 2,
+        "created_at": "2026-12-20T10:11:41+00:00",
+        "updated_at": "2026-12-20T10:11:41+00:00",
+        "changed": true,
+        "indexed_chunk_count": 48
+      }
+    },
+    {
+      "name": "rag_search_new_document",
+      "passed": true,
+      "checked_at": "2026-12-20T18:11:41",
+      "http_status": 200,
+      "returned_count": 5,
+      "marker_hit": true
+    },
+    {
+      "name": "redis_retrieval_cache_used",
+      "passed": true,
+      "checked_at": "2026-12-20T18:11:42",
+      "redis_dbsize": 2
+    },
+    {
+      "name": "portal_seed_order",
+      "passed": true,
+      "checked_at": "2026-12-20T18:11:42",
+      "http_status": 200,
+      "response": {
+        "ok": true,
+        "data": {
+          "order_no": "D2026122018114043e70a78",
+          "total_amount_minor": 8000,
+          "reserved_amount_minor": 0,
+          "settled_amount_minor": 0,
+          "currency": "CNY",
+          "version": 0,
+          "created_at": "2026-12-20T10:11:42.856255",
+          "updated_at": "2026-12-20T10:11:42.856255"
+        }
+      }
+    },
+    {
+      "name": "portal_create_refund",
+      "passed": true,
+      "checked_at": "2026-12-20T18:11:42",
+      "http_status": 200,
+      "refund_id": "M5R20261220101142867106316c1af0",
+      "response": {
+        "ok": true,
+        "created": true,
+        "data": {
+          "refund_id": "M5R20261220101142867106316c1af0",
+          "order_no": "D2026122018114043e70a78",
+          "idempotency_key": "docker-idem-20261220181140-43e70a78",
+          "request_hash": "abf35e57173a55389efe7006d43bbedd1eb74b4b8cc081002215ba2ae8bd1218",
+          "amount_minor": 3000,
+          "currency": "CNY",
+          "status": "pending",
+          "channel_refund_id": null,
+          "channel_scenario": "timeout_then_success",
+          "attempt_count": 0,
+          "query_count": 0,
+          "next_retry_at": null,
+          "last_error_code": null,
+          "last_error_message": null,
+          "channel_event_seq": 0,
+          "succeeded_at": null,
+          "failed_at": null,
+          "created_at": "2026-12-20T10:11:42.868265",
+          "updated_at": "2026-12-20T10:11:42.868265"
+        }
+      }
+    },
+    {
+      "name": "worker_submit_timeout_enters_unknown",
+      "passed": true,
+      "checked_at": "2026-12-20T18:11:44",
+      "last_refund": {
+        "refund_id": "M5R20261220101142867106316c1af0",
+        "order_no": "D2026122018114043e70a78",
+        "idempotency_key": "docker-idem-20261220181140-43e70a78",
+        "request_hash": "abf35e57173a55389efe7006d43bbedd1eb74b4b8cc081002215ba2ae8bd1218",
+        "amount_minor": 3000,
+        "currency": "CNY",
+        "status": "unknown",
+        "channel_refund_id": "CH3fe098b47c5a34108ba0",
+        "channel_scenario": "timeout_then_success",
+        "attempt_count": 1,
+        "query_count": 0,
+        "next_retry_at": "2026-12-20T10:11:49",
+        "last_error_code": "GATEWAY_TIMEOUT",
+        "last_error_message": "模拟渠道网关超时；请求可能已经受理。",
+        "channel_event_seq": 0,
+        "succeeded_at": null,
+        "failed_at": null,
+        "created_at": "2026-12-20T10:11:42.868265",
+        "updated_at": "2026-12-20T10:11:44.516794"
+      }
+    },
+    {
+      "name": "unknown_refund_creates_deduplicated_ticket",
+      "passed": true,
+      "checked_at": "2026-12-20T18:11:44",
+      "ticket": {
+        "ticket_id": "T2026122010114451747261bb3be4",
+        "request_id": null,
+        "ticket_kind": "async_refund",
+        "submission_key": "m5-incident:M5R20261220101142867106316c1af0",
+        "order_no": "D2026122018114043e70a78",
+        "refund_id": "M5R20261220101142867106316c1af0",
+        "idempotency_key": null,
+        "description": "异步退款异常：GATEWAY_TIMEOUT。请核对渠道结果、任务及金额状态。",
+        "status": "submitted",
+        "created_at": "2026-12-20T10:11:44.517570",
+        "updated_at": "2026-12-20T10:11:44.517570",
+        "status_code": null,
+        "error_code": null,
+        "error_summary": null
+      }
+    },
+    {
+      "name": "active_query_settles_original_refund",
+      "passed": true,
+      "checked_at": "2026-12-20T18:11:44",
+      "http_status": 200,
+      "refund": {
+        "refund_id": "M5R20261220101142867106316c1af0",
+        "order_no": "D2026122018114043e70a78",
+        "idempotency_key": "docker-idem-20261220181140-43e70a78",
+        "request_hash": "abf35e57173a55389efe7006d43bbedd1eb74b4b8cc081002215ba2ae8bd1218",
+        "amount_minor": 3000,
+        "currency": "CNY",
+        "status": "succeeded",
+        "channel_refund_id": "CH3fe098b47c5a34108ba0",
+        "channel_scenario": "timeout_then_success",
+        "attempt_count": 1,
+        "query_count": 1,
+        "next_retry_at": null,
+        "last_error_code": null,
+        "last_error_message": null,
+        "channel_event_seq": 0,
+        "succeeded_at": "2026-12-20T10:11:44",
+        "failed_at": null,
+        "created_at": "2026-12-20T10:11:42.868265",
+        "updated_at": "2026-12-20T10:11:44.952326"
+      }
+    },
+    {
+      "name": "mysql_amount_reservation_released_and_settled",
+      "passed": true,
+      "checked_at": "2026-12-20T18:11:46",
+      "reserved_amount_minor": "0",
+      "settled_amount_minor": "3000"
+    },
+    {
+      "name": "support_to_portal_docker_network",
+      "passed": true,
+      "checked_at": "2026-12-20T18:11:46",
+      "http_status": 200,
+      "ticket_id": "T2026122010114451747261bb3be4"
+    },
+    {
+      "name": "support_workflow_queries_portal_and_rag",
+      "passed": true,
+      "checked_at": "2026-12-20T18:11:46",
+      "http_status": 200,
+      "run_id": "m3run-7e17eaf1614048939dfc05fcdca9e19d",
+      "callback_status": "synced",
+      "rag_tool_calls": 1,
+      "citation_sources": [
+        "data/local_refund_runbook.md",
+        "docker-smoke-20261220181011-5f7a530b.md",
+        "docker-smoke-20261220180908-4c5eb3af.md",
+        "docker-smoke-20261220181140-43e70a78.md"
+      ],
+      "status": "blocked"
+    },
+    {
+      "name": "terminal_refund_moves_ticket_to_pending_confirmation",
+      "passed": true,
+      "checked_at": "2026-12-20T18:11:46",
+      "ticket": {
+        "ticket_id": "T2026122010114451747261bb3be4",
+        "request_id": null,
+        "ticket_kind": "async_refund",
+        "submission_key": "m5-incident:M5R20261220101142867106316c1af0",
+        "order_no": "D2026122018114043e70a78",
+        "refund_id": "M5R20261220101142867106316c1af0",
+        "idempotency_key": null,
+        "description": "异步退款异常：GATEWAY_TIMEOUT。请核对渠道结果、任务及金额状态。",
+        "status": "pending_user_verification",
+        "created_at": "2026-12-20T10:11:44.517570",
+        "updated_at": "2026-12-20T10:11:46.610241",
+        "evidence_links": [
+          {
+            "id": 9,
+            "ticket_id": "T2026122010114451747261bb3be4",
+            "evidence_type": "order",
+            "evidence_ref": "D2026122018114043e70a78",
+            "source": "discovered",
+            "discovered_by": "system",
+            "created_at": "2026-12-20T10:11:44.517989"
+          },
+          {
+            "id": 10,
+            "ticket_id": "T2026122010114451747261bb3be4",
+            "evidence_type": "refund",
+            "evidence_ref": "M5R20261220101142867106316c1af0",
+            "source": "discovered",
+            "discovered_by": "system",
+            "created_at": "2026-12-20T10:11:44.518154"
+          }
+        ],
+        "async_refund_evidence": {
+          "refund": {
+            "refund_id": "M5R20261220101142867106316c1af0",
+            "order_no": "D2026122018114043e70a78",
+            "amount_minor": 3000,
+            "currency": "CNY",
+            "status": "succeeded",
+            "channel_refund_id": "CH3fe098b47c5a34108ba0",
+            "last_error_code": null,
+            "attempt_count": 1,
+            "query_count": 1
+          },
+          "order": {
+            "order_no": "D2026122018114043e70a78",
+            "total_amount_minor": 8000,
+            "reserved_amount_minor": 0,
+            "settled_amount_minor": 3000
+          },
+          "attempts": [
+            {
+              "direction": "query",
+              "http_status": 200,
+              "ok": 1,
+              "error_code": null,
+              "created_at": "2026-12-20T10:11:44.952724"
+            },
+            {
+              "direction": "submit",
+              "http_status": 504,
+              "ok": 0,
+              "error_code": "CHANNEL_UNKNOWN",
+              "created_at": "2026-12-20T10:11:44.518542"
+            }
+          ],
+          "jobs": [
+            {
+              "job_id": "M5JOB20261220101144527960718357a6",
+              "job_type": "query_refund",
+              "status": "succeeded",
+              "attempts": 1,
+              "last_error_code": null
+            },
+            {
+              "job_id": "M5JOB20261220101142869073bb4f2bfa",
+              "job_type": "submit_refund",
+              "status": "succeeded",
+              "attempts": 1,
+              "last_error_code": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "partner_confirmation_resolves_ticket",
+      "passed": true,
+      "checked_at": "2026-12-20T18:11:46",
+      "ticket": {
+        "ticket_id": "T2026122010114451747261bb3be4",
+        "request_id": null,
+        "ticket_kind": "async_refund",
+        "submission_key": "m5-incident:M5R20261220101142867106316c1af0",
+        "order_no": "D2026122018114043e70a78",
+        "refund_id": "M5R20261220101142867106316c1af0",
+        "idempotency_key": null,
+        "description": "异步退款异常：GATEWAY_TIMEOUT。请核对渠道结果、任务及金额状态。",
+        "status": "resolved",
+        "created_at": "2026-12-20T10:11:44.517570",
+        "updated_at": "2026-12-20T10:11:46.641338",
+        "evidence_links": [
+          {
+            "id": 9,
+            "ticket_id": "T2026122010114451747261bb3be4",
+            "evidence_type": "order",
+            "evidence_ref": "D2026122018114043e70a78",
+            "source": "discovered",
+            "discovered_by": "system",
+            "created_at": "2026-12-20T10:11:44.517989"
+          },
+          {
+            "id": 10,
+            "ticket_id": "T2026122010114451747261bb3be4",
+            "evidence_type": "refund",
+            "evidence_ref": "M5R20261220101142867106316c1af0",
+            "source": "discovered",
+            "discovered_by": "system",
+            "created_at": "2026-12-20T10:11:44.518154"
+          }
+        ],
+        "async_refund_evidence": {
+          "refund": {
+            "refund_id": "M5R20261220101142867106316c1af0",
+            "order_no": "D2026122018114043e70a78",
+            "amount_minor": 3000,
+            "currency": "CNY",
+            "status": "succeeded",
+            "channel_refund_id": "CH3fe098b47c5a34108ba0",
+            "last_error_code": null,
+            "attempt_count": 1,
+            "query_count": 1
+          },
+          "order": {
+            "order_no": "D2026122018114043e70a78",
+            "total_amount_minor": 8000,
+            "reserved_amount_minor": 0,
+            "settled_amount_minor": 3000
+          },
+          "attempts": [
+            {
+              "direction": "query",
+              "http_status": 200,
+              "ok": 1,
+              "error_code": null,
+              "created_at": "2026-12-20T10:11:44.952724"
+            },
+            {
+              "direction": "submit",
+              "http_status": 504,
+              "ok": 0,
+              "error_code": "CHANNEL_UNKNOWN",
+              "created_at": "2026-12-20T10:11:44.518542"
+            }
+          ],
+          "jobs": [
+            {
+              "job_id": "M5JOB20261220101144527960718357a6",
+              "job_type": "query_refund",
+              "status": "succeeded",
+              "attempts": 1,
+              "last_error_code": null
+            },
+            {
+              "job_id": "M5JOB20261220101142869073bb4f2bfa",
+              "job_type": "submit_refund",
+              "status": "succeeded",
+              "attempts": 1,
+              "last_error_code": null
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

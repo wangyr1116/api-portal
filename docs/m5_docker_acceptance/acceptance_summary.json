@@ -1,0 +1,98 @@
+{
+  "pre": {
+    "passed": 14,
+    "total": 14,
+    "checks": [
+      {
+        "name": "container_http_health",
+        "passed": true
+      },
+      {
+        "name": "rag_dynamic_document_ingest",
+        "passed": true
+      },
+      {
+        "name": "rag_search_new_document",
+        "passed": true
+      },
+      {
+        "name": "redis_retrieval_cache_used",
+        "passed": true
+      },
+      {
+        "name": "portal_seed_order",
+        "passed": true
+      },
+      {
+        "name": "portal_create_refund",
+        "passed": true
+      },
+      {
+        "name": "worker_submit_timeout_enters_unknown",
+        "passed": true
+      },
+      {
+        "name": "unknown_refund_creates_deduplicated_ticket",
+        "passed": true
+      },
+      {
+        "name": "active_query_settles_original_refund",
+        "passed": true
+      },
+      {
+        "name": "mysql_amount_reservation_released_and_settled",
+        "passed": true
+      },
+      {
+        "name": "support_to_portal_docker_network",
+        "passed": true
+      },
+      {
+        "name": "support_workflow_queries_portal_and_rag",
+        "passed": true
+      },
+      {
+        "name": "terminal_refund_moves_ticket_to_pending_confirmation",
+        "passed": true
+      },
+      {
+        "name": "partner_confirmation_resolves_ticket",
+        "passed": true
+      }
+    ]
+  },
+  "post": {
+    "passed": 7,
+    "total": 7,
+    "checks": [
+      {
+        "name": "restart_container_http_health",
+        "passed": true
+      },
+      {
+        "name": "rag_sqlite_document_volume_persisted",
+        "passed": true
+      },
+      {
+        "name": "rag_index_searchable_after_restart",
+        "passed": true
+      },
+      {
+        "name": "redis_cache_repopulated_after_restart",
+        "passed": true
+      },
+      {
+        "name": "mysql_refund_terminal_state_persisted",
+        "passed": true
+      },
+      {
+        "name": "mysql_ticket_resolved_state_persisted",
+        "passed": true
+      },
+      {
+        "name": "support_sqlite_diagnosis_run_persisted",
+        "passed": true
+      }
+    ]
+  }
+}

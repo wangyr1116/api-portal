@@ -1,0 +1,9 @@
+NAME                   IMAGE                COMMAND                  SERVICE   CREATED          STATUS                      PORTS
+support-m5-channel-1   support-m5-channel   "uvicorn app.main:m5…"   channel   46 seconds ago   Up 39 seconds               
+support-m5-init-1      support-m5-init      "python init_db.py"      init      46 seconds ago   Exited (0) 39 seconds ago   
+support-m5-mysql-1     mysql:8.4            "docker-entrypoint.s…"   mysql     46 seconds ago   Up 45 seconds (healthy)     3306/tcp, 33060/tcp
+support-m5-portal-1    support-m5-portal    "uvicorn app.main:ap…"   portal    46 seconds ago   Up 38 seconds               127.0.0.1:18010->8010/tcp
+support-m5-rag-1       support-m5-rag       "uvicorn app.main:ap…"   rag       46 seconds ago   Up 40 seconds               127.0.0.1:18000->8000/tcp
+support-m5-redis-1     redis:7-alpine       "docker-entrypoint.s…"   redis     46 seconds ago   Up 45 seconds (healthy)     6379/tcp
+support-m5-support-1   support-m5-support   "uvicorn api:app --h…"   support   46 seconds ago   Up 38 seconds               127.0.0.1:18020->8020/tcp
+support-m5-worker-1    support-m5-worker    "python scripts/run_…"   worker    46 seconds ago   Up 38 seconds               

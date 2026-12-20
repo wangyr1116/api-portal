@@ -2,6 +2,43 @@
 
 面向 API 接入方提供订单查询、退款沙箱、失败证据采集和工单管理。与 [Support Agent](https://github.com/wangyr1116/support-agent) 和 [RAG](https://github.com/wangyr1116/rag-qa-system) 联动，支持从失败记录或自然语言报障到诊断、受控复测、回填与接入方确认的完整本地业务流程。
 
+## M5 最终业务闭环与 Docker 验收
+
+项目使用**模拟支付渠道和合成数据**，重点实现退款一致性、异步补偿、异常工单协同和人工确认边界；Agent/Workflow 只读取业务证据，不直接执行退款写操作。
+
+```mermaid
+flowchart TD
+    A[用户申请退款] --> B[金额预占与 Outbox 任务同事务落库]
+    B --> C[Worker 调用模拟支付渠道]
+    C -->|超时或结果未知| D[幂等创建关联异常工单]
+    D --> E[Support Workflow/Agent 只读诊断]
+    E --> F[查询退款、订单、任务与 RAG 资料]
+    F --> G[主动查询、原 Worker 重试或对账补偿]
+    G --> H[退款到达终态，工单进入待确认]
+    H --> I[接入方显式 confirmed 后工单 resolved]
+```
+
+最新本地复跑结果：跨服务闭环 **13/13**、异步退款专项 **8/8**、Portal 自动化回归 **28 项通过**。Docker Compose 验收中，重启前业务冒烟 **14/14**，`down/up`（不删除命名卷）后 MySQL、RAG SQLite、Support SQLite 与知识库恢复检查 **7/7**。
+
+```powershell
+# 在仓库根目录执行
+docker compose -f compose.m5.yml up -d
+
+# 重启前：RAG/Redis、退款 unknown、自动建单、查询结算、Support 诊断和人工确认
+python scripts/verify_m5_docker_compose.py pre
+
+# 删除并重建容器，但保留 MySQL/RAG/Support/模型命名卷
+docker compose -f compose.m5.yml down
+docker compose -f compose.m5.yml up -d
+
+# 重启后：验证退款终态、工单状态、诊断 Run 和知识库持久化
+python scripts/verify_m5_docker_compose.py post
+```
+
+验收报告见 [`docs/M5_DOCKER_DEPLOYMENT_REPORT.md`](docs/M5_DOCKER_DEPLOYMENT_REPORT.md)，机器可读结果和日志见 [`docs/m5_docker_acceptance/`](docs/m5_docker_acceptance/)。Compose 包含 MySQL、Redis、RAG、Portal、Channel、Worker、Support 和一次性初始化任务；宿主机入口为 RAG `127.0.0.1:18000`、Portal `127.0.0.1:18010`、Support `127.0.0.1:18020`。
+
+当前部署结论限定为**单机 Docker Compose、命名卷持久化和本地黑盒冒烟**，不代表 Kubernetes、多实例高可用、真实支付流量或生产监控告警。Portal 的可靠任务机制是 MySQL Transactional Outbox/任务表，不是外部 MQ；Redis 用于 RAG 检索缓存，不是退款消息队列。
+
 ## M5 异步退款与任务恢复（本地沙箱）
 
 使用同一个测试数据库启动门户、模拟支付渠道和 Worker。先运行 `python init_db.py` 应用 M1–M5 迁移。示例 PowerShell：
@@ -15,7 +52,7 @@ python -m uvicorn app.main:app --port 8010
 
 其他两个终端设置相同 DB_NAME/DB_PORT，分别运行 `python -m uvicorn app.main:m5_channel_app --port 8022` 和 `python scripts/run_m5_worker.py --loop`，门户及 Worker 默认渠道地址为本地 8022（可设置 M5_CHANNEL_BASE_URL）。在门户 `/docs` 使用 `/api/m5/orders`、`/api/m5/refunds`、`/api/m5/jobs` 查看完整链路；回调及对账演示见 [异步退款报告](docs/M5_ASYNC_REFUND_REPORT.md)。测试脚本 `scripts/verify_m5_async_refunds.py`、`verify_m5_job_queue.py`、`verify_m5_job_trace.py`、`verify_m5_dead_letter_replay.py`、`verify_m5_observability.py` 各自创建隔离数据库。
 
-MySQL 事务同时保存退款预占与 Outbox 任务，Worker 使用行锁、租约、退避与死信；过期 Worker 的完成/失败更新受领取者及领取时间条件保护。实际验收：既有测试 28 项，退款 8/8、队列 7/7、任务 Trace 7/7、死信 7/7、日志 6/6。模拟渠道使用合成数据；M5 异步退款通过退款号关联原工单系统，unknown 或退款任务耗尽重试时自动幂等建单。Support 从工单详情读取原退款、订单金额、渠道调用和任务证据；退款终态核验后由接入方确认结案。当前无外部 MQ、Redis 或全服务容器部署。
+MySQL 事务同时保存退款预占与 Outbox 任务，Worker 使用行锁、租约、退避与死信；过期 Worker 的完成/失败更新受领取者及领取时间条件保护。实际验收：既有测试 28 项，退款 8/8、队列 7/7、任务 Trace 7/7、死信 7/7、日志 6/6。模拟渠道使用合成数据；M5 异步退款通过退款号关联原工单系统，unknown 或退款任务耗尽重试时自动幂等建单。Support 从工单详情读取原退款、订单金额、渠道调用和任务证据；退款终态核验后由接入方确认结案。全服务 Docker Compose 构建、业务冒烟和命名卷恢复已单独验收，详见上文与 Docker 报告。
 
 
 ## 核心设计
