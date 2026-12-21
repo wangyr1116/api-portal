@@ -1,43 +1,92 @@
 # API 接入支持门户
 
-面向 API 接入方提供订单查询、退款沙箱、失败证据采集和工单管理。与 [Support Agent](https://github.com/wangyr1116/support-agent) 和 [RAG](https://github.com/wangyr1116/rag-qa-system) 联动，支持从失败记录或自然语言报障到诊断、受控复测、回填与接入方确认的完整本地业务流程。
+**面向退款故障的可靠后端与技术支持沙箱** · Python / FastAPI / MySQL / Docker Compose
 
-## M5 最终业务闭环与 Docker 验收
+用户申请退款后，系统预占余额并异步调用模拟支付渠道；遇到超时自动生成关联工单，支持人员借助 Agent 和 RAG 调查，原退款状态经查询或对账确认后由接入方结案。
 
-项目使用**模拟支付渠道和合成数据**，重点实现退款一致性、异步补偿、异常工单协同和人工确认边界；Agent/Workflow 只读取业务证据，不直接执行退款写操作。
+[Support Agent](https://github.com/wangyr1116/support-agent) · [RAG QA System](https://github.com/wangyr1116/rag-qa-system) · [部署验收报告](docs/M5_DOCKER_DEPLOYMENT_REPORT.md)
+
+## 核心设计
+
+| 业务问题 | 实现 |
+|---|---|
+| 并发超额退款、重复请求 | MySQL 事务、订单行锁、金额预占、幂等键 |
+| 渠道超时、回调丢失 | 原退款查询、Webhook 验签和终态保护、对账补偿 |
+| 任务丢失或重复执行 | 同事务 Outbox、租约与 SKIP LOCKED、退避、死信重放 |
+| 故障排查 | 自动幂等建单、退款与任务证据、跨服务 request_id、人工确认 |
 
 ```mermaid
-flowchart TD
-    A[用户申请退款] --> B[金额预占与 Outbox 任务同事务落库]
-    B --> C[Worker 调用模拟支付渠道]
-    C -->|超时或结果未知| D[幂等创建关联异常工单]
-    D --> E[Support Workflow/Agent 只读诊断]
-    E --> F[查询退款、订单、任务与 RAG 资料]
-    F --> G[主动查询、原 Worker 重试或对账补偿]
-    G --> H[退款终态核验与诊断回填，工单待确认]
-    H --> I[接入方显式 confirmed 后工单 resolved]
+flowchart LR
+  U[退款申请] --> P[Portal / MySQL]
+  P --> W[Outbox / Worker]
+  W --> C[模拟支付渠道]
+  C -->|查询与回调| P
+  P -->|异常工单| S[Support Agent]
+  S -->|检索| R[RAG / Redis]
+  S -->|诊断回填| P
+  P --> V[接入方确认]
 ```
 
-最新本地复跑结果：跨服务闭环 **13/13**、异步退款专项 **8/8**、Portal 自动化回归 **28 项通过**。Docker Compose 验收中，重启前业务冒烟 **14/14**，`down/up`（不删除命名卷）后 MySQL、RAG SQLite、Support SQLite 与知识库恢复检查 **7/7**。
+## 快速部署（推荐）
 
-```powershell
-# 在仓库根目录执行
+需要 Git、Docker Desktop 或 Docker Engine + Compose，以及 Python 3（仅复跑验收脚本使用）。首次构建需下载依赖和 Embedding 模型。模型 API Key 仅在动态 Agent 与生成式问答时需要，固定 Workflow 和检索可以直接演示。
+
+在一个**空目录**执行以下命令，三个仓库必须互为相邻目录。
+
+```bash
+git clone https://github.com/wangyr1116/api-portal.git
+git clone https://github.com/wangyr1116/support-agent.git support-agent-ticket-rules
+git clone https://github.com/wangyr1116/rag-qa-system.git
+cd api-portal
+docker compose -f compose.m5.yml config --quiet
 docker compose -f compose.m5.yml up -d --build
+docker compose -f compose.m5.yml ps -a
+```
 
-# 重启前：RAG/Redis、退款 unknown、自动建单、查询结算、Support 诊断和人工确认
+等待 MySQL、Redis 健康检查完成、Init 成功退出以及 RAG 完成模型加载。访问：
+
+| 入口 | 功能 |
+|---|---|
+| [门户 API 文档](http://127.0.0.1:18010/docs) | 创建测试订单和异步退款、查询原退款 |
+| [支持工作台](http://127.0.0.1:18020/m3) | 查看异常工单、执行 Workflow / Hybrid / Agent |
+| [接入方工单](http://127.0.0.1:18010/report) | 查看诊断回填、确认结案 |
+| [RAG API 文档](http://127.0.0.1:18000/docs) | 文档维护、检索与缓存 |
+
+需要启用真实模型时，在启动 Compose 前将 `DEEPSEEK_API_KEY` 配置为当前终端环境变量，或写入本地 `.env`。不要提交实际密钥。服务日志使用 `docker compose -f compose.m5.yml logs -f portal worker rag support` 查看。
+
+## 五分钟业务演示与验收
+
+1. 在门户 `/docs` 调用 `POST /api/m5/orders` 创建总额 8000 分的测试订单。
+2. 调用 `POST /api/m5/refunds` 申请 3000 分，`scenario=timeout_then_success`，请求头使用唯一 `Idempotency-Key`。
+3. Worker 异步提交，渠道超时触发自动建单；在支持工作台查看该退款的关联工单。原退款经 Worker 查询或调用 `/api/m5/refunds/{refund_id}/query` 确认成功。
+4. 运行 Workflow 诊断，门户进入待确认后，在 `/report` 确认结案。全程沿用原退款单。
+
+自动验收（默认写入已忽略的 `data/m5_docker_acceptance/`）：
+
+```bash
 python scripts/verify_m5_docker_compose.py pre
+```
 
-# 删除并重建容器，但保留 MySQL/RAG/Support/模型命名卷
+如需验证容器重建后的持久化，可在演示环境执行以下命令，命名卷保留。
+
+```bash
 docker compose -f compose.m5.yml down
 docker compose -f compose.m5.yml up -d
-
-# 重启后：验证退款终态、工单状态、诊断 Run 和知识库持久化
 python scripts/verify_m5_docker_compose.py post
 ```
 
-验收报告见 [`docs/M5_DOCKER_DEPLOYMENT_REPORT.md`](docs/M5_DOCKER_DEPLOYMENT_REPORT.md)，机器可读验收结果见 [`docs/m5_docker_acceptance/`](docs/m5_docker_acceptance/)。Compose 包含 MySQL、Redis、RAG、Portal、Channel、Worker、Support 和一次性初始化任务；宿主机入口为 RAG `127.0.0.1:18000`、Portal `127.0.0.1:18010`、Support `127.0.0.1:18020`。
+**已验证结果**：异步退款 8/8、Outbox 7/7、跨服务 13/13、Docker 业务 14/14、卷恢复 7/7。原始证据见 [部署报告与验收记录](docs/M5_DOCKER_DEPLOYMENT_REPORT.md)。项目使用合成业务数据及模拟渠道，部署范围为单机多服务。
 
-当前部署结论限定为**单机 Docker Compose、命名卷持久化和本地黑盒冒烟**，不代表 Kubernetes、多实例高可用、真实支付流量或生产监控告警。Portal 的可靠任务机制是 MySQL Transactional Outbox/任务表，不是外部 MQ；Redis 用于 RAG 检索缓存，不是退款消息队列。
+## 代码导航
+
+- `app/m5_async_refunds.py`：金额预占、渠道交互、回调、查询与对账。
+- `app/m5_jobs.py`：Outbox、Worker、租约、重试与死信。
+- `app/tickets.py`、`app/agent_runs.py`：工单和诊断结果回填。
+- `compose.m5.yml`、`Dockerfile`：多服务部署。
+- `scripts/verify_m5_docker_compose.py`：端到端验收。
+
+<details>
+<summary>历史版本教程、非 Docker 安装、SQL 和专项验收</summary>
 
 ## M5 异步退款与任务恢复（本地沙箱）
 
@@ -55,7 +104,7 @@ python -m uvicorn app.main:app --port 8010
 MySQL 事务同时保存退款预占与 Outbox 任务，Worker 使用行锁、租约、退避与死信；过期 Worker 的完成/失败更新受领取者及领取时间条件保护。实际验收：既有测试 28 项，退款 8/8、队列 7/7、任务 Trace 7/7、死信 7/7、日志 6/6。模拟渠道使用合成数据；M5 异步退款通过退款号关联原工单系统，unknown 或退款任务耗尽重试时自动幂等建单。Support 从工单详情读取原退款、订单金额、渠道调用和任务证据；退款终态核验后由接入方确认结案。全服务 Docker Compose 构建、业务冒烟和命名卷恢复已单独验收，详见上文与 Docker 报告。
 
 
-## 核心设计
+## 早期退款沙箱设计
 
 - **交易一致性**：事务内使用 `SELECT ... FOR UPDATE` 读取最新余额，原子写入退款单并更新订单累计金额和状态。
 - **请求幂等**：同键同参数返回原退款单，同键不同参数返回冲突；工单通过唯一约束防止重复提交。
@@ -450,3 +499,5 @@ Agent 不得自行指定任意 URL/SQL/退款金额/新幂等键，也不得直�
 按 M5 启动门户、模拟渠道、Worker、RAG 和 Support。门户 `/docs` 创建一张测试订单，再用 `scenario=timeout_then_success` 创建退款并调用 `/api/m5/refunds/{refund_id}/submit`（也可由 Worker 消费）。退款进入 unknown 时自动生成 `async_refund` 工单，重复异常归并到同一退款工单。在 Support `/m3` 运行 Workflow 或 Hybrid 查看真实证据，处理中保持 investigating。对原退款执行 `/query` 或由 Worker 查询后，再运行诊断，门户校验终态并进入待确认。门户 `/report` 选择该工单确认结案。Agent 无权发起新退款；当前自动建单针对 unknown 与退款作业死信，正常业务拒绝不自动报警。
 
 跨服务验收脚本位于 Support `scripts/verify_m5_cross_service_trace.py`，独立 MySQL 库已实测 13/13（新增闭环 7/7）。
+
+</details>

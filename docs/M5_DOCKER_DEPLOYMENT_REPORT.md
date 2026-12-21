@@ -73,7 +73,7 @@ docker compose -f compose.m5.yml up -d
 python scripts/verify_m5_docker_compose.py post
 ```
 
-脚本会把 JSON、状态文件和日志写入 `docs/m5_docker_acceptance/`。归档证据包括：
+新版复跑脚本默认将 JSON 与状态文件写入已忽略的 `data/m5_docker_acceptance/`，可用 `--output-dir` 指定独立目录。以下原始验收 JSON 保存在 `docs/m5_docker_acceptance/`，完整历史运行日志另存于本地交付包。归档证据包括：
 
 - [`m5_docker_acceptance/docker_compose_smoke_pre.json`](m5_docker_acceptance/docker_compose_smoke_pre.json)：重启前 14 项检查明细。
 - [`m5_docker_acceptance/docker_compose_smoke_post.json`](m5_docker_acceptance/docker_compose_smoke_post.json)：重建恢复后 7 项检查明细。

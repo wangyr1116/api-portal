@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT_DIR = ROOT / "docs" / "m5_docker_acceptance"
+OUTPUT_DIR = ROOT / "data" / "m5_docker_acceptance"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 STATE_PATH = OUTPUT_DIR / "docker_smoke_state.json"
 COMPOSE_FILE = str(ROOT / "compose.m5.yml")
@@ -340,7 +340,15 @@ def preflight(rep: Report, state: dict[str, Any]) -> dict[str, Any]:
         ]
         citations = workflow_diagnosis.get("citations") or []
         citation_sources = [str(item.get("source", "")) for item in citations if isinstance(item, dict)]
-        rag_evidence = bool(rag_calls) and any(doc_source in source for source in citation_sources)
+        # The diagnostic query does not contain the unique smoke marker. Repeated
+        # runs may rank older, equally relevant documents ahead of the new one.
+        retrieved_sources = {
+            str(candidate.get("source"))
+            for call in rag_calls
+            for candidate in ((call.get("result") or {}).get("data") or {}).get("results", [])
+            if isinstance(candidate, dict) and candidate.get("source")
+        }
+        rag_evidence = bool(retrieved_sources.intersection(citation_sources))
         workflow_ok = status == 200 and bool(run_id_support)
         callback_synced = (workflow_run or {}).get("callback_status") == "synced"
         state["support_run_id"] = run_id_support
@@ -463,10 +471,15 @@ def postflight(rep: Report, state: dict[str, Any]) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("phase", choices=["pre", "post"])
+    parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR, help="独立验收输出目录")
     args = parser.parse_args()
+    global STATE_PATH
+    STATE_PATH = args.output_dir.resolve() / "docker_smoke_state.json"
+    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
 
     state = load_state()
     rep = Report(args.phase)
+    rep.report_path = STATE_PATH.parent / f"docker_compose_smoke_{args.phase}.json"
     try:
         if args.phase == "pre":
             state = preflight(rep, state)
@@ -479,7 +492,7 @@ def main() -> int:
     finally:
         save_state(state)
         rep.save(state)
-    return 0 if rep.passed_count() == rep.total else 1
+    return 0 if rep.total > 0 and rep.passed_count() == rep.total else 1
 
 
 if __name__ == "__main__":
