@@ -167,6 +167,15 @@ def init_m5_schema(role: Literal["merchant", "channel", "both"] = "both") -> Non
             if role == "merchant":
                 connection.commit()
                 return
+            # Persist the one-shot plan across restarts between acceptance and settlement.
+            for table in ("m5_channel_faults", "m5_channel_refunds"):
+                for name, definition in (
+                    ("webhook_mode", "VARCHAR(16) NOT NULL DEFAULT 'normal'"),
+                    ("fault_attempts", "TINYINT UNSIGNED NOT NULL DEFAULT 0"),
+                    ("webhook_delay_ms", "INT UNSIGNED NOT NULL DEFAULT 0"),
+                ):
+                    if not column_exists(cursor, table, name):
+                        cursor.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
             if not column_exists(cursor, "m5_channel_refunds", "merchant_refund_id"):
                 cursor.execute("ALTER TABLE m5_channel_refunds ADD COLUMN merchant_refund_id VARCHAR(44) NULL")
             cursor.execute("SHOW INDEX FROM m5_channel_refunds WHERE Key_name='idx_channel_due'")
@@ -995,12 +1004,14 @@ def channel_create(payload: ChannelRefundRequest, idempotency_key: str = Header(
                 """
                 INSERT INTO m5_channel_refunds (
                     channel_refund_id, idempotency_key, order_no, amount_minor,
-                    currency, scenario, status, merchant_refund_id
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    currency, scenario, status, merchant_refund_id,
+                    webhook_mode, fault_attempts, webhook_delay_ms
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     channel_id, idempotency_key, payload.order_no, payload.amount_minor,
                     payload.currency, plan["outcome"], initial_status, payload.refund_id,
+                    plan["webhook_mode"], plan["fault_attempts"], plan["webhook_delay_ms"],
                 ),
             )
             if initial_status == "failed":

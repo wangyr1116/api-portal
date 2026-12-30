@@ -8,6 +8,8 @@
 
 **[新版分库验收](docs/SPLIT_SANDBOX.md)** 已通过业务检查 18/18 和重建恢复 11/11。Compose 默认创建新卷，旧单库数据不自动迁移。
 
+[故障实验与评分指南](docs/FAULT_SUITE.md) · 7 个场景，16 份工单快照。支持组合 504 与回调延迟、首次发送失败或确认丢失。
+
 ## 核心设计
 
 | 业务问题 | 实现 |
@@ -22,7 +24,8 @@ flowchart LR
   U[退款申请] --> P[Portal / MySQL]
   P --> W[Outbox / Worker]
   W --> C[模拟支付渠道]
-  C -->|查询与回调| P
+  P -->|查单| C
+  C -->|签名回调| P
   P -->|异常工单| S[Support Agent]
   S -->|检索| R[RAG / Redis]
   S -->|诊断回填| P

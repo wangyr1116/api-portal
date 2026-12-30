@@ -147,12 +147,12 @@ def check_delivery(rep, refund_id):
             "SELECT COUNT(*) FROM payment_channel_m5.m5_channel_outbox o "
             "JOIN m5_webhook_events e ON CAST(e.event_id AS BINARY)=CAST(o.event_id AS BINARY) "
             "AND CAST(e.refund_id AS BINARY)=CAST(o.refund_id AS BINARY) "
-            f"WHERE o.refund_id='{refund_id}' AND o.status='sent' AND e.signature_valid=1"
+            f"WHERE o.refund_id='{refund_id}' AND o.status='sent' AND o.attempts>=2 AND e.signature_valid=1"
         )
         if count == "1" or time.monotonic() >= deadline:
             break
         time.sleep(0.5)
-    rep.check("signed_delivery_across_schemas", count == "1", {"matched": count})
+    rep.check("signed_redelivery_across_schemas", count == "1", {"matched": count})
 
 
 class Report:
@@ -277,7 +277,8 @@ def preflight(rep: Report, state: dict[str, Any]) -> dict[str, Any]:
         "http_status": status, "response": order_resp,
     })
 
-    code, _, err = docker_compose("exec", "-T", "channel", "python", "-m", "app.channel_faults", idem, "--response", "504")
+    code, _, err = docker_compose("exec", "-T", "channel", "python", "-m", "app.channel_faults", idem, "--response", "504",
+                                  "--webhook", "lost_ack", "--attempts", "1")
     if code:
         raise RuntimeError(err)
     status, refund_resp, _ = request(

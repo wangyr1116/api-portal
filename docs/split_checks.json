@@ -1,11 +1,11 @@
 [
   {
     "phase": "pre",
-    "started_at": "2026-12-30T13:56:26",
-    "finished_at": "2026-12-30T13:56:41",
+    "started_at": "2026-12-30T14:10:42",
+    "finished_at": "2026-12-30T14:11:21",
     "passed": 18,
     "total": 18,
-    "run_id": "20261230135627-73a0ca1c",
+    "run_id": "20261230141044-cd80cdb2",
     "checks": {
       "portal_db_boundary": true,
       "worker_db_boundary": true,
@@ -20,7 +20,7 @@
       "unknown_refund_creates_deduplicated_ticket": true,
       "query_observes_original_refund_terminal": true,
       "mysql_amount_reservation_released_and_settled": true,
-      "signed_delivery_across_schemas": true,
+      "signed_redelivery_across_schemas": true,
       "support_to_portal_docker_network": true,
       "support_workflow_queries_portal_and_rag": true,
       "terminal_refund_moves_ticket_to_pending_confirmation": true,
@@ -29,11 +29,11 @@
   },
   {
     "phase": "post",
-    "started_at": "2026-12-30T13:57:11",
-    "finished_at": "2026-12-30T13:57:42",
+    "started_at": "2026-12-30T14:11:45",
+    "finished_at": "2026-12-30T14:12:16",
     "passed": 11,
     "total": 11,
-    "run_id": "20261230135627-73a0ca1c",
+    "run_id": "20261230141044-cd80cdb2",
     "checks": {
       "portal_db_boundary": true,
       "worker_db_boundary": true,
@@ -45,7 +45,7 @@
       "mysql_refund_terminal_state_persisted": true,
       "mysql_ticket_resolved_state_persisted": true,
       "support_sqlite_diagnosis_run_persisted": true,
-      "signed_delivery_across_schemas": true
+      "signed_redelivery_across_schemas": true
     }
   }
 ]

@@ -15,10 +15,14 @@ MAX_ATTEMPTS = 8
 
 def enqueue_terminal(cursor, channel_id: str, refund_id: str, status: str):
     cursor.execute(
-        """INSERT INTO m5_channel_outbox(event_id, channel_refund_id, refund_id, event_type)
-           VALUES (%s, %s, %s, %s)""",
-        (f"terminal-{channel_id}", channel_id, refund_id, f"refund.{status}"),
+        """INSERT INTO m5_channel_outbox(event_id, channel_refund_id, refund_id, event_type, available_at)
+           SELECT %s, channel_refund_id, %s, %s,
+                  TIMESTAMPADD(MICROSECOND, webhook_delay_ms * 1000, NOW(6))
+           FROM m5_channel_refunds WHERE channel_refund_id=%s""",
+        (f"terminal-{channel_id}", refund_id, f"refund.{status}", channel_id),
     )
+    if cursor.rowcount != 1:
+        raise RuntimeError("missing channel refund for terminal notification")
 
 
 def claim():
@@ -31,6 +35,12 @@ def claim():
         row = cursor.fetchone()
         if not row:
             return None
+        cursor.execute(
+            "SELECT webhook_mode, fault_attempts FROM m5_channel_refunds WHERE channel_refund_id=%s",
+            (row["channel_refund_id"],),
+        )
+        plan = cursor.fetchone()
+        row["fault"] = plan["webhook_mode"] if row["attempts"] < plan["fault_attempts"] else "normal"
         # 过期租约可重新领取。attempts 兼作版本号，拒绝迟到的旧投递结果。
         cursor.execute(
             """UPDATE m5_channel_outbox SET status='sending', attempts=attempts+1,
@@ -56,7 +66,11 @@ def deliver_one(url: str, secret: str) -> bool:
     error = None
     status = "sent"
     try:
+        if row["fault"] == "fail":
+            raise ConnectionError("sandbox: webhook unavailable")
         with urllib.request.urlopen(request, timeout=3) as response:
+            if row["fault"] == "lost_ack" and response.status == 200:
+                raise TimeoutError("sandbox: acknowledgement discarded")
             ack = json.load(response)
             if response.status != 200 or not isinstance(ack, dict) or ack.get("ok") is not True:
                 raise ValueError("Invalid webhook acknowledgement")
