@@ -1,9 +1,9 @@
-name: support-m5
+name: support-m5-split
 x-portal-env: &portal-env
   DB_HOST: mysql
   DB_PORT: "3306"
-  DB_USER: root
-  DB_PASSWORD: local-only-password
+  DB_USER: merchant_app
+  DB_PASSWORD: local-merchant-demo
   DB_NAME: api_portal_m5
   M5_CHANNEL_BASE_URL: http://channel:8022
 services:
@@ -15,7 +15,7 @@ services:
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
-      test: [CMD, mysqladmin, ping, -h, localhost]
+      test: [CMD, mysqladmin, ping, -h, 127.0.0.1]
       interval: 5s
       retries: 20
   redis:
@@ -26,14 +26,24 @@ services:
       retries: 10
   init:
     build: .
-    environment: *portal-env
-    command: [python, init_db.py]
+    environment:
+      <<: *portal-env
+      DB_USER: root
+      DB_PASSWORD: local-only-password
+      MERCHANT_APP_PASSWORD: local-merchant-demo
+      CHANNEL_APP_PASSWORD: local-channel-demo
+    command: [python, -m, scripts.init_split_sandbox]
     depends_on:
       mysql:
         condition: service_healthy
   channel:
     build: .
-    environment: *portal-env
+    environment:
+      <<: *portal-env
+      DB_NAME: payment_channel_m5
+      DB_USER: channel_app
+      DB_PASSWORD: local-channel-demo
+      M5_WEBHOOK_URL: http://portal:8010/api/m5/webhooks/payment
     command: [uvicorn, app.main:m5_channel_app, --host, 0.0.0.0, --port, "8022"]
     depends_on:
       init:
@@ -50,7 +60,7 @@ services:
   worker:
     build: .
     environment: *portal-env
-    command: [python, scripts/run_m5_worker.py, --loop]
+    command: [python, scripts/run_m5_worker.py, --loop, --skip-init]
     depends_on:
       portal:
         condition: service_started

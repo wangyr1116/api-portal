@@ -1,0 +1,51 @@
+[
+  {
+    "phase": "pre",
+    "started_at": "2026-12-30T13:56:26",
+    "finished_at": "2026-12-30T13:56:41",
+    "passed": 18,
+    "total": 18,
+    "run_id": "20261230135627-73a0ca1c",
+    "checks": {
+      "portal_db_boundary": true,
+      "worker_db_boundary": true,
+      "channel_db_boundary": true,
+      "container_http_health": true,
+      "rag_dynamic_document_ingest": true,
+      "rag_search_new_document": true,
+      "redis_retrieval_cache_used": true,
+      "portal_seed_order": true,
+      "portal_create_refund": true,
+      "worker_submit_timeout_enters_unknown": true,
+      "unknown_refund_creates_deduplicated_ticket": true,
+      "query_observes_original_refund_terminal": true,
+      "mysql_amount_reservation_released_and_settled": true,
+      "signed_delivery_across_schemas": true,
+      "support_to_portal_docker_network": true,
+      "support_workflow_queries_portal_and_rag": true,
+      "terminal_refund_moves_ticket_to_pending_confirmation": true,
+      "partner_confirmation_resolves_ticket": true
+    }
+  },
+  {
+    "phase": "post",
+    "started_at": "2026-12-30T13:57:11",
+    "finished_at": "2026-12-30T13:57:42",
+    "passed": 11,
+    "total": 11,
+    "run_id": "20261230135627-73a0ca1c",
+    "checks": {
+      "portal_db_boundary": true,
+      "worker_db_boundary": true,
+      "channel_db_boundary": true,
+      "restart_container_http_health": true,
+      "rag_sqlite_document_volume_persisted": true,
+      "rag_index_searchable_after_restart": true,
+      "redis_cache_repopulated_after_restart": true,
+      "mysql_refund_terminal_state_persisted": true,
+      "mysql_ticket_resolved_state_persisted": true,
+      "support_sqlite_diagnosis_run_persisted": true,
+      "signed_delivery_across_schemas": true
+    }
+  }
+]

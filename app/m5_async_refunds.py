@@ -15,9 +15,12 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import os
+import threading
+import time
 import uuid
-from contextlib import closing
+from contextlib import asynccontextmanager, closing
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
@@ -26,7 +29,9 @@ from fastapi import APIRouter, FastAPI, Header, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .db import connect, split_schema_statements
+from .db import connect, split_schema_statements, column_exists
+from .channel_delivery import dispatch, enqueue_terminal
+from .channel_faults import consume
 from .m5_jobs import enqueue_job
 from .observability import REQUEST_ID_HEADER, get_request_id, tracing_headers
 from .refunds import canonical_request_hash
@@ -41,7 +46,70 @@ RETRY_BACKOFF_SECONDS = int(os.getenv("M5_RETRY_BACKOFF_SECONDS", "5"))
 
 router = APIRouter(prefix="/api/m5", tags=["m5-async-refunds"])
 channel_router = APIRouter(prefix="/m5-channel", tags=["m5-mock-payment-channel"])
-channel_app = FastAPI(title="M5 Mock Payment Channel", version="0.5.0")
+
+
+def settle_channel_batch(delay_seconds: int) -> int:
+    """渠道表兼作持久任务队列。领取与结算共用事务，崩溃回滚后可重新领取。"""
+    if delay_seconds < 0:
+        raise ValueError("channel delay must be non-negative")
+    with closing(connect()) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT channel_refund_id, scenario, merchant_refund_id FROM m5_channel_refunds
+                WHERE status='processing'
+                  AND scenario IN ('success','failure','accept','eventual_success','timeout_then_success','timeout_then_failure')
+                  AND created_at <= CURRENT_TIMESTAMP(6) - INTERVAL %s SECOND
+                ORDER BY created_at, channel_refund_id
+                LIMIT 50 FOR UPDATE SKIP LOCKED
+                """, (delay_seconds,),
+            )
+            rows = cursor.fetchall()
+            for row in rows:
+                result = "failed" if row["scenario"] in {"failure", "timeout_then_failure"} else "succeeded"
+                cursor.execute(
+                    "UPDATE m5_channel_refunds SET status=%s WHERE channel_refund_id=%s AND status='processing'",
+                    (result, row["channel_refund_id"]),
+                )
+                if cursor.rowcount and row["merchant_refund_id"]:
+                    enqueue_terminal(cursor, row["channel_refund_id"], row["merchant_refund_id"], result)
+        connection.commit()
+    return len(rows)
+
+
+def _channel_loop(stop: threading.Event, delay: int) -> None:
+    while not stop.is_set():
+        try:
+            settle_channel_batch(delay)
+        except pymysql.MySQLError:
+            logging.exception("Channel settlement failed, retrying")
+            stop.wait(2)
+        stop.wait(0.5)
+
+
+@asynccontextmanager
+async def channel_lifespan(app: FastAPI):
+    delay = int(os.getenv("M5_CHANNEL_SETTLE_SECONDS", "3"))
+    if delay < 0:
+        raise ValueError("M5_CHANNEL_SETTLE_SECONDS must be non-negative")
+    stop = threading.Event()
+    worker = threading.Thread(target=_channel_loop, args=(stop, delay), daemon=True, name="channel-worker")
+    worker.start()
+    callback_url = os.getenv("M5_WEBHOOK_URL", "http://127.0.0.1:8010/api/m5/webhooks/payment")
+    sender = threading.Thread(target=dispatch, args=(stop, callback_url, WEBHOOK_SECRET),
+                              daemon=True, name="channel-webhook")
+    if callback_url:
+        sender.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        worker.join(timeout=3)
+        if sender.is_alive():
+            sender.join(timeout=4)
+
+
+channel_app = FastAPI(title="M5 Mock Payment Channel", version="0.6.0", lifespan=channel_lifespan)
 
 
 class M5RefundError(Exception):
@@ -76,22 +144,34 @@ def serialize(row: dict[str, Any] | None) -> dict[str, Any] | None:
     if row is None:
         return None
     result = dict(row)
+    result.pop("channel_scenario", None)
     for key in ("request_json", "response_json", "detail_json"):
         if key in result:
             result[key] = _json(result[key])
     return {key: _iso(value) for key, value in result.items()}
 
 
-def init_m5_schema() -> None:
+def init_m5_schema(role: Literal["merchant", "channel", "both"] = "both") -> None:
     from .config import ROOT_DIR
 
     migration_dir = ROOT_DIR / "sql" / "migrations"
     with closing(connect()) as connection:
         with connection.cursor() as cursor:
-            for sql_path in sorted(migration_dir.glob("00[5-9]_m5_*.sql")):
+            for sql_path in sorted(migration_dir.glob("[0-9][0-9][0-9]_m5_*.sql")):
+                is_channel = "_m5_channel_" in sql_path.name
+                if role != "both" and is_channel != (role == "channel"):
+                    continue
                 statements = split_schema_statements(sql_path.read_text(encoding="utf-8"))
                 for statement in statements:
                     cursor.execute(statement)
+            if role == "merchant":
+                connection.commit()
+                return
+            if not column_exists(cursor, "m5_channel_refunds", "merchant_refund_id"):
+                cursor.execute("ALTER TABLE m5_channel_refunds ADD COLUMN merchant_refund_id VARCHAR(44) NULL")
+            cursor.execute("SHOW INDEX FROM m5_channel_refunds WHERE Key_name='idx_channel_due'")
+            if not cursor.fetchone():
+                cursor.execute("CREATE INDEX idx_channel_due ON m5_channel_refunds(status, created_at, channel_refund_id)")
         connection.commit()
 
 
@@ -198,7 +278,6 @@ def create_refund(
     amount_minor: int,
     currency: str,
     idempotency_key: str,
-    scenario: str = "accept",
 ) -> tuple[dict[str, Any], bool]:
     if amount_minor <= 0:
         raise M5RefundError(422, "INVALID_AMOUNT", "退款金额必须大于 0。")
@@ -254,12 +333,12 @@ def create_refund(
                         """
                         INSERT INTO m5_refund_requests (
                             refund_id, order_no, idempotency_key, request_hash,
-                            amount_minor, currency, status, channel_scenario
-                        ) VALUES (%s, %s, %s, %s, %s, %s, 'pending', %s)
+                            amount_minor, currency, status
+                        ) VALUES (%s, %s, %s, %s, %s, %s, 'pending')
                         """,
                         (
                             refund_id, order_no, idempotency_key, request_hash,
-                            amount_minor, currency, scenario,
+                            amount_minor, currency,
                         ),
                     )
                     cursor.execute(
@@ -455,7 +534,6 @@ def submit_refund(refund_id: str) -> dict[str, Any]:
         "order_no": refund["order_no"],
         "amount_minor": int(refund["amount_minor"]),
         "currency": refund["currency"],
-        "scenario": refund.get("channel_scenario") or "accept",
     }
     status_code, body = _post_with_idempotency(payload, refund["idempotency_key"])
 
@@ -813,11 +891,10 @@ class OrderRequest(BaseModel):
     currency: str = "CNY"
 
 
-class RefundRequest(BaseModel):
+class RefundRequest(BaseModel, extra="forbid"):
     order_no: str = Field(min_length=1, max_length=40)
     amount_minor: int
     currency: Literal["CNY"] = "CNY"
-    scenario: str = Field(default="accept", max_length=40)
 
 
 @router.post("/orders")
@@ -836,7 +913,6 @@ def api_create_refund(payload: RefundRequest, idempotency_key: str = Header(...,
             amount_minor=payload.amount_minor,
             currency=payload.currency,
             idempotency_key=idempotency_key,
-            scenario=payload.scenario,
         )
         return {"ok": True, "created": created, "data": refund}
     except M5RefundError as exc:
@@ -886,12 +962,11 @@ async def api_webhook(request: Request, x_m5_signature: str | None = Header(defa
 
 # ---------- 模拟支付渠道 ----------
 
-class ChannelRefundRequest(BaseModel):
+class ChannelRefundRequest(BaseModel, extra="forbid"):
     refund_id: str
     order_no: str
     amount_minor: int
     currency: str
-    scenario: str = "accept"
 
 
 @channel_router.post("/refunds")
@@ -914,22 +989,28 @@ def channel_create(payload: ChannelRefundRequest, idempotency_key: str = Header(
                     **({"final_status": "failed", "error_code": "CHANNEL_BUSINESS_REJECTED"} if existing["status"] == "failed" else {}),
                 })
 
-            initial_status = "failed" if payload.scenario in {"reject", "fail_fast"} else "processing"
+            plan = consume(cursor, idempotency_key)
+            initial_status = "failed" if plan["outcome"] == "reject" else "processing"
             cursor.execute(
                 """
                 INSERT INTO m5_channel_refunds (
                     channel_refund_id, idempotency_key, order_no, amount_minor,
-                    currency, scenario, status
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    currency, scenario, status, merchant_refund_id
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     channel_id, idempotency_key, payload.order_no, payload.amount_minor,
-                    payload.currency, payload.scenario, initial_status,
+                    payload.currency, plan["outcome"], initial_status, payload.refund_id,
                 ),
             )
+            if initial_status == "failed":
+                enqueue_terminal(cursor, channel_id, payload.refund_id, initial_status)
         connection.commit()
 
-    if payload.scenario in {"reject", "fail_fast"}:
+    # 仅延迟已提交的首个响应，不占用数据库连接或行锁。
+    if plan["delay_ms"]:
+        time.sleep(plan["delay_ms"] / 1000)
+    if initial_status == "failed":
         return JSONResponse(status_code=422, content={
             "channel_refund_id": channel_id,
             "status": "failed",
@@ -937,7 +1018,7 @@ def channel_create(payload: ChannelRefundRequest, idempotency_key: str = Header(
             "error_code": "CHANNEL_BUSINESS_REJECTED",
             "error": "模拟渠道明确拒绝该退款请求。",
         })
-    if payload.scenario in {"gateway_timeout", "timeout_then_success"}:
+    if plan["response_mode"] == "504":
         # 记录已落库但向调用方返回 504，模拟“渠道可能已受理、响应丢失”。
         return JSONResponse(status_code=504, content={
             "channel_refund_id": channel_id,
@@ -953,7 +1034,7 @@ def channel_query(channel_refund_id: str):
     with closing(connect()) as connection:
         with connection.cursor() as cursor:
             cursor.execute(
-                "SELECT * FROM m5_channel_refunds WHERE channel_refund_id=%s FOR UPDATE",
+                "SELECT status FROM m5_channel_refunds WHERE channel_refund_id=%s",
                 (channel_refund_id,),
             )
             row = cursor.fetchone()
@@ -961,18 +1042,7 @@ def channel_query(channel_refund_id: str):
                 connection.rollback()
                 return JSONResponse(status_code=404, content={"error_code": "CHANNEL_REFUND_NOT_FOUND"})
 
-            status = row["status"]
-            if row["scenario"] in {"timeout_then_success", "eventual_success"}:
-                status = "succeeded"
-            elif row["scenario"] in {"timeout_then_failure"}:
-                status = "failed"
-
-            cursor.execute(
-                "UPDATE m5_channel_refunds SET status=%s, query_count=query_count+1 WHERE channel_refund_id=%s",
-                (status, channel_refund_id),
-            )
-            connection.commit()
-    return {"channel_refund_id": channel_refund_id, "status": status}
+    return {"channel_refund_id": channel_refund_id, "status": row["status"]}
 
 
 channel_app.include_router(channel_router)

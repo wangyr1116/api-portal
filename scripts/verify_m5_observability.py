@@ -116,7 +116,6 @@ def main() -> int:
                     "order_no": order_no,
                     "amount_minor": 1200,
                     "currency": "CNY",
-                    "scenario": "accept",
                 },
             )
             assert create_resp.status_code == 200, create_resp.text

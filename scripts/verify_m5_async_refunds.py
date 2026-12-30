@@ -33,6 +33,7 @@ os.environ["M5_WEBHOOK_SECRET"] = "m5-verify-secret"
 import uvicorn  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app.channel_faults import configure
 from app.db import init_db  # noqa: E402
 from app.main import app as portal_app  # noqa: E402
 from app import m5_async_refunds as m5  # noqa: E402
@@ -155,9 +156,10 @@ def main() -> int:
         # 3. 渠道明确失败：释放预占
         order2 = f"M5O-FAIL-{run_id}"
         m5.seed_order(order2, 5000)
+        configure(f"m5-fail-{run_id}", outcome="reject")
         fail_refund, _ = m5.create_refund(
             order_no=order2, amount_minor=2000, currency="CNY",
-            idempotency_key=f"m5-fail-{run_id}", scenario="fail_fast",
+            idempotency_key=f"m5-fail-{run_id}",
         )
         failed = m5.submit_refund(fail_refund["refund_id"])
         fail_amounts = order_amounts(order2)
@@ -170,11 +172,15 @@ def main() -> int:
         # 4. 超时 unknown，主动查询后成功结算
         order3 = f"M5O-TIMEOUT-{run_id}"
         m5.seed_order(order3, 8000)
+        configure(f"m5-timeout-{run_id}", response="504")
         timeout_refund, _ = m5.create_refund(
             order_no=order3, amount_minor=3000, currency="CNY",
-            idempotency_key=f"m5-timeout-{run_id}", scenario="timeout_then_success",
+            idempotency_key=f"m5-timeout-{run_id}",
         )
         unknown = m5.submit_refund(timeout_refund["refund_id"])
+        # 此脚本关闭 lifespan，手动推进渠道时钟，避免依赖调度速度。
+        assert m5.channel_query(unknown["channel_refund_id"])["status"] == "processing"
+        m5.settle_channel_batch(0)
         queried = m5.query_refund_with_channel(timeout_refund["refund_id"])
         timeout_amounts = order_amounts(order3)
         record("timeout_unknown_then_query_settles",
@@ -187,7 +193,7 @@ def main() -> int:
         m5.seed_order(order4, 9000)
         webhook_refund, _ = m5.create_refund(
             order_no=order4, amount_minor=2500, currency="CNY",
-            idempotency_key=f"m5-webhook-{run_id}", scenario="accept",
+            idempotency_key=f"m5-webhook-{run_id}",
         )
         m5.submit_refund(webhook_refund["refund_id"])
         event_id = f"evt-success-{run_id}"
@@ -229,9 +235,10 @@ def main() -> int:
         m5.seed_order(order5, 7000)
         conc_refund, _ = m5.create_refund(
             order_no=order5, amount_minor=1800, currency="CNY",
-            idempotency_key=f"m5-conc-{run_id}", scenario="eventual_success",
+            idempotency_key=f"m5-conc-{run_id}",
         )
         m5.submit_refund(conc_refund["refund_id"])
+        m5.settle_channel_batch(0)
         conc_event = {
             "event_id": f"evt-conc-{run_id}",
             "refund_id": conc_refund["refund_id"],
@@ -267,7 +274,7 @@ def main() -> int:
         m5.seed_order(order6, 4000)
         recover_refund, _ = m5.create_refund(
             order_no=order6, amount_minor=1200, currency="CNY",
-            idempotency_key=f"m5-recover-{run_id}", scenario="accept",
+            idempotency_key=f"m5-recover-{run_id}",
         )
         recovered = m5.recover_and_query_active()
         recovered_final = m5.get_refund(recover_refund["refund_id"])

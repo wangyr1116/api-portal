@@ -6,6 +6,8 @@
 
 [Support Agent](https://github.com/wangyr1116/support-agent) · [RAG QA System](https://github.com/wangyr1116/rag-qa-system) · [部署验收报告](docs/M5_DOCKER_DEPLOYMENT_REPORT.md)
 
+**[新版分库验收](docs/SPLIT_SANDBOX.md)** 已通过业务检查 18/18 和重建恢复 11/11。Compose 默认创建新卷，旧单库数据不自动迁移。
+
 ## 核心设计
 
 | 业务问题 | 实现 |
@@ -57,9 +59,30 @@ docker compose -f compose.m5.yml ps -a
 ## 五分钟业务演示与验收
 
 1. 在门户 `/docs` 调用 `POST /api/m5/orders` 创建总额 8000 分的测试订单。
-2. 调用 `POST /api/m5/refunds` 申请 3000 分，`scenario=timeout_then_success`，请求头使用唯一 `Idempotency-Key`。
+2. 先执行下方故障配置命令，再调用 `POST /api/m5/refunds` 申请 3000 分，使用相同的全新 `Idempotency-Key`。
 3. Worker 异步提交，渠道超时触发自动建单；在支持工作台查看该退款的关联工单。原退款经 Worker 查询或调用 `/api/m5/refunds/{refund_id}/query` 确认成功。
 4. 运行 Workflow 诊断，门户进入待确认后，在 `/report` 确认结案。全程沿用原退款单。
+
+### 独立故障注入与恢复验证
+
+重新构建并初始化 M5 后，在 api-portal 目录执行。下例为一次性测试配置，每次演示请换新键。
+
+```powershell
+docker compose -f compose.m5.yml exec -T channel python -m app.channel_faults demo-070 --response 504
+```
+
+在门户中填写请求头 `Idempotency-Key: demo-070`，请求体只带订单号、金额和币种。旧请求体的 scenario 会返回 422。渠道首次受理时在同一事务中消费配置并写入渠道退款记录，重试复用已有记录。计划默认 600 秒有效，未消费时可用同一命令将参数替换为 `--clear`。过期规则在匹配时清理。
+
+- `--outcome success|failure|hold|reject` 控制异步成功、异步失败、持续处理中、立即拒绝。默认成功。
+- `--response 504` 模拟网关错误并返回渠道号。立即拒绝固定返回 422。
+- `--delay-ms 3500` 在渠道提交后延迟首个响应，超过默认 2 秒客户端超时。延迟占用模拟渠道请求线程，限本地小规模测试。
+- 渠道 Worker 每 0.5 秒检查到期记录，默认等待 3 秒（M5_CHANNEL_SETTLE_SECONDS）。查询只读。旧库保留历史场景列，商家不再发送该字段。
+
+运行 `python scripts/verify_fault_isolation.py`，用独立 MySQL 测试库和本地 HTTP 复现两种超时。测试关闭自动结算与回调以固定观察时刻。一组在入库后延迟 1500 毫秒，一组把请求送到不转发的测试监听端口，两组客户端超时均为 500 毫秒。所选证据同为 unknown、无渠道号、预占 7000 分、HTTP 记录 0（未收到响应）、CHANNEL_UNKNOWN。独立核查渠道记录数分别为 1 和 0。仅凭这些证据无法确认是否受理。恢复后沿用原键提交，再推进渠道结算并查单，验证每组仅有一笔渠道记录且只结算一次。此实验验证后端恢复流程，尚未评测 Agent。
+
+升级前先运行 `python init_db.py`，再重启渠道、门户和商家 Worker。渠道端 `M5_WEBHOOK_URL` 默认为 `http://127.0.0.1:8010/api/m5/webhooks/payment`，Compose 使用服务名 portal。空字符串关闭发送，恢复配置后会继续消费积压通知。两端使用相同的 `M5_WEBHOOK_SECRET`，默认值仅供本地演示。
+
+在配置好测试 MySQL 的环境中运行 `python scripts/verify_channel_worker.py` 和 `python scripts/verify_channel_delivery.py`，分别验证独立结算、通知投递及查单兜底。两者都会创建独立测试库。
 
 自动验收（默认写入已忽略的 `data/m5_docker_acceptance/`）：
 
@@ -75,7 +98,7 @@ docker compose -f compose.m5.yml up -d
 python scripts/verify_m5_docker_compose.py post
 ```
 
-**已验证结果**：异步退款 8/8、Outbox 7/7、跨服务 13/13、Docker 业务 14/14、卷恢复 7/7。原始证据见 [部署报告与验收记录](docs/M5_DOCKER_DEPLOYMENT_REPORT.md)。项目使用合成业务数据及模拟渠道，部署范围为单机多服务。
+**历史单库验收结果**：异步退款 8/8、Outbox 7/7、跨服务 13/13、Docker 业务 14/14、卷恢复 7/7。原始证据见 [部署报告与验收记录](docs/M5_DOCKER_DEPLOYMENT_REPORT.md)。项目使用合成业务数据及模拟渠道，部署范围为单机多服务。
 
 ## 代码导航
 
@@ -90,7 +113,7 @@ python scripts/verify_m5_docker_compose.py post
 
 ## M5 异步退款与任务恢复（本地沙箱）
 
-使用同一个测试数据库启动门户、模拟支付渠道和 Worker。先运行 `python init_db.py` 应用 M1–M5 迁移。示例 PowerShell：
+以下为非 Compose 单库兼容模式。使用同一个测试数据库启动门户、模拟支付渠道和 Worker。先运行 `python init_db.py` 应用 M1–M5 迁移。示例 PowerShell：
 
 ```powershell
 $env:DB_NAME='api_portal_m5'
@@ -496,7 +519,7 @@ Agent 不得自行指定任意 URL/SQL/退款金额/新幂等键，也不得直�
 
 ## 异步退款工单闭环
 
-按 M5 启动门户、模拟渠道、Worker、RAG 和 Support。门户 `/docs` 创建一张测试订单，再用 `scenario=timeout_then_success` 创建退款并调用 `/api/m5/refunds/{refund_id}/submit`（也可由 Worker 消费）。退款进入 unknown 时自动生成 `async_refund` 工单，重复异常归并到同一退款工单。在 Support `/m3` 运行 Workflow 或 Hybrid 查看真实证据，处理中保持 investigating。对原退款执行 `/query` 或由 Worker 查询后，再运行诊断，门户校验终态并进入待确认。门户 `/report` 选择该工单确认结案。Agent 无权发起新退款；当前自动建单针对 unknown 与退款作业死信，正常业务拒绝不自动报警。
+按 M5 启动门户、模拟渠道、Worker、RAG 和 Support。门户 `/docs` 创建一张测试订单，按上方故障注入示例预设 504，再用同一个幂等键创建退款并调用 `/api/m5/refunds/{refund_id}/submit`（也可由 Worker 消费）。退款进入 unknown 时自动生成 `async_refund` 工单，重复异常归并到同一退款工单。在 Support `/m3` 运行 Workflow 或 Hybrid 查看真实证据，处理中保持 investigating。对原退款执行 `/query` 或由 Worker 查询后，再运行诊断，门户校验终态并进入待确认。门户 `/report` 选择该工单确认结案。Agent 无权发起新退款；当前自动建单针对 unknown 与退款作业死信，正常业务拒绝不自动报警。
 
 跨服务验收脚本位于 Support `scripts/verify_m5_cross_service_trace.py`，独立 MySQL 库已实测 13/13（新增闭环 7/7）。
 

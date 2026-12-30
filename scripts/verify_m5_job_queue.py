@@ -26,6 +26,7 @@ os.environ["M5_JOB_BACKOFF_BASE_SECONDS"] = "1"
 
 import uvicorn  # noqa: E402
 
+from app.channel_faults import configure
 from app.db import connect, init_db  # noqa: E402
 from app import m5_async_refunds as payments  # noqa: E402
 from app import m5_jobs as jobs  # noqa: E402
@@ -121,9 +122,10 @@ def main() -> int:
         # 1. Outbox：创建退款同事务产生 submit job，worker 消费后退款失败并释放预占。
         order_fail = f"M5J-FAIL-{run_id}"
         payments.seed_order(order_fail, 5000)
+        configure(f"m5j-fail-{run_id}", outcome="reject")
         refund_fail, _ = payments.create_refund(
             order_no=order_fail, amount_minor=2000, currency="CNY",
-            idempotency_key=f"m5j-fail-{run_id}", scenario="fail_fast",
+            idempotency_key=f"m5j-fail-{run_id}",
         )
         job_fail = jobs.get_job_by_key(f"submit:{refund_fail['refund_id']}")
         processed_fail = jobs.process_one(worker_id="verify-worker")
@@ -142,14 +144,16 @@ def main() -> int:
         # 2. 超时 unknown 后链式投递延迟查询任务，查询成功结算。
         order_timeout = f"M5J-TIMEOUT-{run_id}"
         payments.seed_order(order_timeout, 8000)
+        configure(f"m5j-timeout-{run_id}", response="504")
         refund_timeout, _ = payments.create_refund(
             order_no=order_timeout, amount_minor=3000, currency="CNY",
-            idempotency_key=f"m5j-timeout-{run_id}", scenario="timeout_then_success",
+            idempotency_key=f"m5j-timeout-{run_id}",
         )
         submit_job = jobs.get_job_by_key(f"submit:{refund_timeout['refund_id']}")
         jobs.process_one(worker_id="verify-worker")
         unknown = payments.get_refund(refund_timeout["refund_id"])
         query_job = jobs.get_job_by_key(f"query:{refund_timeout['refund_id']}")
+        payments.settle_channel_batch(0)
         force_due(query_job["job_id"])
         jobs.process_one(worker_id="verify-worker")
         succeeded = payments.get_refund(refund_timeout["refund_id"])
@@ -167,7 +171,7 @@ def main() -> int:
         payments.seed_order(order_dup, 6000)
         refund_dup, _ = payments.create_refund(
             order_no=order_dup, amount_minor=1500, currency="CNY",
-            idempotency_key=f"m5j-dup-{run_id}", scenario="accept",
+            idempotency_key=f"m5j-dup-{run_id}",
         )
         dup_job = jobs.get_job_by_key(f"submit:{refund_dup['refund_id']}")
         jobs.process_one(worker_id="verify-worker")

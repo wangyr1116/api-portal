@@ -34,11 +34,13 @@ def main() -> int:
     parser.add_argument("--max-jobs", type=int, default=50)
     parser.add_argument("--poll-interval", type=float, default=2.0)
     parser.add_argument("--worker-id", default=f"worker-{os.getpid()}")
+    parser.add_argument("--skip-init", action="store_true", help="Schema already prepared by Compose init")
     args = parser.parse_args()
 
-    init_db()
-    payments.init_m5_schema()
-    jobs.init_job_schema()
+    if not args.skip_init:
+        init_db()
+        payments.init_m5_schema()
+        jobs.init_job_schema()
 
     if args.loop:
         print(f"{args.worker_id} started; poll_interval={args.poll_interval}s", flush=True)

@@ -114,6 +114,47 @@ def mysql_scalar(sql: str) -> str | None:
     return out.strip()
 
 
+def check_boundaries(rep):
+    # Run with each service's actual DB account, never the admin used for assertions.
+    for service, own, other in [
+        ("portal", "m5_refund_requests", "payment_channel_m5.m5_channel_refunds"),
+        ("worker", "m5_jobs", "payment_channel_m5.m5_channel_refunds"),
+        ("channel", "m5_channel_refunds", "api_portal_m5.m5_refund_requests"),
+    ]:
+        probe = f"""
+from app.db import connect
+import pymysql
+with connect() as db, db.cursor() as cur:
+    cur.execute('SELECT 1 FROM {own} LIMIT 1')
+    try:
+        cur.execute('SELECT 1 FROM {other} LIMIT 1')
+    except pymysql.err.OperationalError as exc:
+        if exc.args[0] != 1142:
+            raise
+    else:
+        raise AssertionError('unexpected cross-schema read')
+"""
+        code, _, err = docker_compose("exec", "-T", service, "python", "-c", probe)
+        rep.check(f"{service}_db_boundary", code == 0, {"error": err[-300:]})
+
+
+def check_delivery(rep, refund_id):
+    if not refund_id or not refund_id.isalnum():
+        raise ValueError("Invalid refund ID")
+    deadline = time.monotonic() + 15
+    while True:
+        count = mysql_scalar(
+            "SELECT COUNT(*) FROM payment_channel_m5.m5_channel_outbox o "
+            "JOIN m5_webhook_events e ON CAST(e.event_id AS BINARY)=CAST(o.event_id AS BINARY) "
+            "AND CAST(e.refund_id AS BINARY)=CAST(o.refund_id AS BINARY) "
+            f"WHERE o.refund_id='{refund_id}' AND o.status='sent' AND e.signature_valid=1"
+        )
+        if count == "1" or time.monotonic() >= deadline:
+            break
+        time.sleep(0.5)
+    rep.check("signed_delivery_across_schemas", count == "1", {"matched": count})
+
+
 class Report:
     def __init__(self, phase: str):
         self.phase = phase
@@ -236,11 +277,13 @@ def preflight(rep: Report, state: dict[str, Any]) -> dict[str, Any]:
         "http_status": status, "response": order_resp,
     })
 
+    code, _, err = docker_compose("exec", "-T", "channel", "python", "-m", "app.channel_faults", idem, "--response", "504")
+    if code:
+        raise RuntimeError(err)
     status, refund_resp, _ = request(
         "POST", f"{PORTAL}/api/m5/refunds",
         {
             "order_no": order_no, "amount_minor": 3000, "currency": "CNY",
-            "scenario": "timeout_then_success",
         },
         headers={"Idempotency-Key": idem},
     )
@@ -282,8 +325,13 @@ def preflight(rep: Report, state: dict[str, Any]) -> dict[str, Any]:
         "POST", f"{PORTAL}/api/m5/refunds/{refund_id}/query", timeout=30,
     ) if refund_id else (0, {}, {})
     queried_refund = query_resp.get("data") if isinstance(query_resp, dict) else None
+    deadline = time.monotonic() + 15
+    while queried_refund and queried_refund.get("status") in {"processing", "unknown"} and time.monotonic() < deadline:
+        time.sleep(0.5)
+        status, query_resp, _ = request("POST", f"{PORTAL}/api/m5/refunds/{refund_id}/query", timeout=10)
+        queried_refund = query_resp.get("data")
     query_settled = bool(queried_refund and queried_refund.get("status") == "succeeded")
-    rep.check("active_query_settles_original_refund", status == 200 and query_settled, {
+    rep.check("query_observes_original_refund_terminal", status == 200 and query_settled, {
         "http_status": status, "refund": queried_refund,
     })
 
@@ -300,6 +348,7 @@ def preflight(rep: Report, state: dict[str, Any]) -> dict[str, Any]:
                   "settled_amount_minor": settled,
               })
 
+    check_delivery(rep, refund_id)
     # 3. Support 容器经 Docker 网络访问 Portal，并执行确定性 Workflow + RAG 证据查询。
     status, support_tickets, _ = request("GET", f"{SUPPORT}/api/m2/tickets", timeout=20)
     support_sees_ticket = False
@@ -481,10 +530,12 @@ def main() -> int:
     rep = Report(args.phase)
     rep.report_path = STATE_PATH.parent / f"docker_compose_smoke_{args.phase}.json"
     try:
+        check_boundaries(rep)
         if args.phase == "pre":
             state = preflight(rep, state)
         else:
             state = postflight(rep, state)
+            check_delivery(rep, state["refund_id"])
     except Exception as exc:  # noqa: BLE001
         rep.check("unexpected_script_error", False, {
             "error_type": type(exc).__name__, "error": str(exc),
