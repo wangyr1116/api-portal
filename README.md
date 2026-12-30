@@ -1,5 +1,9 @@
 # API 接入支持门户
 
+> **模拟退款故障实验** · [Portal 交付分支](https://github.com/wangyr1116/api-portal/tree/delivery/refund-split) · [Support 交付分支](https://github.com/wangyr1116/support-agent/tree/delivery/refund-split)
+>
+> [7 个故障场景](https://github.com/wangyr1116/api-portal/blob/delivery/refund-split/docs/FAULT_SUITE.md)涵盖请求未到达渠道、受理后超时、回调确认丢失等情况。分库版通过[跨服务验收 18/18、保留数据卷重建容器后的恢复检查 11/11](https://github.com/wangyr1116/api-portal/blob/delivery/refund-split/docs/SPLIT_SANDBOX.md)。复现请将 Portal 和 Support 同时切到 `delivery/refund-split`，下文默认部署命令对应 main。
+
 **面向退款故障的可靠后端与技术支持沙箱** · Python / FastAPI / MySQL / Docker Compose
 
 用户申请退款后，系统预占余额并异步调用模拟支付渠道；遇到超时自动生成关联工单，支持人员借助 Agent 和 RAG 调查，原退款状态经查询或对账确认后由接入方结案。
@@ -20,7 +24,8 @@ flowchart LR
   U[退款申请] --> P[Portal / MySQL]
   P --> W[Outbox / Worker]
   W --> C[模拟支付渠道]
-  C -->|查询与回调| P
+  P -->|主动查单| C
+  C -->|签名回调| P
   P -->|异常工单| S[Support Agent]
   S -->|检索| R[RAG / Redis]
   S -->|诊断回填| P
@@ -75,7 +80,7 @@ docker compose -f compose.m5.yml up -d
 python scripts/verify_m5_docker_compose.py post
 ```
 
-**已验证结果**：异步退款 8/8、Outbox 7/7、跨服务 13/13、Docker 业务 14/14、卷恢复 7/7。原始证据见 [部署报告与验收记录](docs/M5_DOCKER_DEPLOYMENT_REPORT.md)。项目使用合成业务数据及模拟渠道，部署范围为单机多服务。
+**main 单库版验收结果**：异步退款 8/8、Outbox 7/7、跨服务 13/13、Docker 业务 14/14、卷恢复 7/7。原始证据见 [部署报告与验收记录](docs/M5_DOCKER_DEPLOYMENT_REPORT.md)。项目使用合成业务数据及模拟渠道，部署范围为单机多服务。
 
 ## 代码导航
 
