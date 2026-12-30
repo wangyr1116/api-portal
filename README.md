@@ -1,14 +1,10 @@
-# API 接入支持门户
+# API Portal · 异步退款与异常工单
 
-**面向退款故障的可靠后端与技术支持沙箱** · Python / FastAPI / MySQL / Docker Compose
+商家通过 FastAPI 提交退款申请。门户先校验可退额度，再由后台 Worker 调用模拟支付渠道。渠道迟迟没有返回结果时，门户会保留预占额度，创建关联工单，让支持人员跟踪原退款。
 
-用户申请退款后，系统预占余额并异步调用模拟支付渠道；遇到超时自动生成关联工单，支持人员借助 Agent 和 RAG 调查，原退款状态经查询或对账确认后由接入方结案。
+[故障实验指南](https://github.com/wangyr1116/api-portal/blob/delivery/refund-split/docs/FAULT_SUITE.md) · [工单排障服务](https://github.com/wangyr1116/support-agent/tree/delivery/refund-split) · [排障知识库](https://github.com/wangyr1116/rag-qa-system) · [分库版验收记录](https://github.com/wangyr1116/api-portal/blob/delivery/refund-split/docs/SPLIT_SANDBOX.md)
 
-[Support Agent](https://github.com/wangyr1116/support-agent) · [RAG QA System](https://github.com/wangyr1116/rag-qa-system) · [部署验收报告](docs/M5_DOCKER_DEPLOYMENT_REPORT.md)
-
-**[新版分库验收](docs/SPLIT_SANDBOX.md)** 已通过业务检查 18/18 和重建恢复 11/11。Compose 默认创建新卷，旧单库数据不自动迁移。
-
-[故障实验与评分指南](docs/FAULT_SUITE.md) · 7 个场景，16 份工单快照。支持组合 504 与回调延迟、首次发送失败或确认丢失。
+**当前分支为分库版。** 商家和渠道使用同一 MySQL 实例中的两个数据库，分别授权。Docker Compose 使用新数据卷，旧单库数据不会自动迁移。
 
 ## 核心设计
 
@@ -39,8 +35,8 @@ flowchart LR
 在一个**空目录**执行以下命令，三个仓库必须互为相邻目录。
 
 ```bash
-git clone https://github.com/wangyr1116/api-portal.git
-git clone https://github.com/wangyr1116/support-agent.git support-agent-ticket-rules
+git clone --branch delivery/refund-split https://github.com/wangyr1116/api-portal.git
+git clone --branch delivery/refund-split https://github.com/wangyr1116/support-agent.git support-agent-ticket-rules
 git clone https://github.com/wangyr1116/rag-qa-system.git
 cd api-portal
 docker compose -f compose.m5.yml config --quiet
@@ -81,9 +77,9 @@ docker compose -f compose.m5.yml exec -T channel python -m app.channel_faults de
 - `--delay-ms 3500` 在渠道提交后延迟首个响应，超过默认 2 秒客户端超时。延迟占用模拟渠道请求线程，限本地小规模测试。
 - 渠道 Worker 每 0.5 秒检查到期记录，默认等待 3 秒（M5_CHANNEL_SETTLE_SECONDS）。查询只读。旧库保留历史场景列，商家不再发送该字段。
 
-运行 `python scripts/verify_fault_isolation.py`，用独立 MySQL 测试库和本地 HTTP 复现两种超时。测试关闭自动结算与回调以固定观察时刻。一组在入库后延迟 1500 毫秒，一组把请求送到不转发的测试监听端口，两组客户端超时均为 500 毫秒。所选证据同为 unknown、无渠道号、预占 7000 分、HTTP 记录 0（未收到响应）、CHANNEL_UNKNOWN。独立核查渠道记录数分别为 1 和 0。仅凭这些证据无法确认是否受理。恢复后沿用原键提交，再推进渠道结算并查单，验证每组仅有一笔渠道记录且只结算一次。此实验验证后端恢复流程，尚未评测 Agent。
+运行 `python scripts/verify_fault_isolation.py`，用独立 MySQL 测试库和本地 HTTP 复现两种超时。测试关闭自动结算与回调以固定观察时刻。一组在入库后延迟 1500 毫秒，一组把请求送到不转发的测试监听端口，两组客户端超时均为 500 毫秒。所选证据同为 unknown、无渠道号、预占 7000 分、HTTP 记录 0（未收到响应）、CHANNEL_UNKNOWN。独立核查渠道记录数分别为 1 和 0。仅凭这些证据无法确认是否受理。恢复后沿用原键提交，再推进渠道结算并查单，验证每组仅有一笔渠道记录且只结算一次。该实验检查后端恢复流程。工单诊断另见[快照回放与评分](docs/FAULT_SUITE.md)。
 
-升级前先运行 `python init_db.py`，再重启渠道、门户和商家 Worker。渠道端 `M5_WEBHOOK_URL` 默认为 `http://127.0.0.1:8010/api/m5/webhooks/payment`，Compose 使用服务名 portal。空字符串关闭发送，恢复配置后会继续消费积压通知。两端使用相同的 `M5_WEBHOOK_SECRET`，默认值仅供本地演示。
+非 Compose 单库兼容环境升级前先运行 `python init_db.py`，再重启渠道、门户和商家 Worker。渠道端 `M5_WEBHOOK_URL` 默认为 `http://127.0.0.1:8010/api/m5/webhooks/payment`，Compose 使用服务名 portal。空字符串关闭发送，恢复配置后会继续消费积压通知。两端使用相同的 `M5_WEBHOOK_SECRET`，默认值仅供本地演示。
 
 在配置好测试 MySQL 的环境中运行 `python scripts/verify_channel_worker.py` 和 `python scripts/verify_channel_delivery.py`，分别验证独立结算、通知投递及查单兜底。两者都会创建独立测试库。
 
