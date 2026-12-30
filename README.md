@@ -1,14 +1,10 @@
-# API 接入支持门户
+# API Portal · 异步退款与异常工单
 
-> **模拟退款故障实验** · [Portal 交付分支](https://github.com/wangyr1116/api-portal/tree/delivery/refund-split) · [Support 交付分支](https://github.com/wangyr1116/support-agent/tree/delivery/refund-split)
->
-> [7 个故障场景](https://github.com/wangyr1116/api-portal/blob/delivery/refund-split/docs/FAULT_SUITE.md)涵盖请求未到达渠道、受理后超时、回调确认丢失等情况。分库版通过[跨服务验收 18/18、保留数据卷重建容器后的恢复检查 11/11](https://github.com/wangyr1116/api-portal/blob/delivery/refund-split/docs/SPLIT_SANDBOX.md)。复现请将 Portal 和 Support 同时切到 `delivery/refund-split`，下文默认部署命令对应 main。
+商家通过 FastAPI 提交退款申请。门户先校验可退额度，再由后台 Worker 调用模拟支付渠道。渠道迟迟没有返回结果时，门户会保留预占额度，创建关联工单，让支持人员跟踪原退款。
 
-**面向退款故障的可靠后端与技术支持沙箱** · Python / FastAPI / MySQL / Docker Compose
+[分库版源码](https://github.com/wangyr1116/api-portal/tree/delivery/refund-split) · [工单排障服务](https://github.com/wangyr1116/support-agent/tree/delivery/refund-split) · [排障知识库](https://github.com/wangyr1116/rag-qa-system) · [分库版验收记录](https://github.com/wangyr1116/api-portal/blob/delivery/refund-split/docs/SPLIT_SANDBOX.md)
 
-用户申请退款后，系统预占余额并异步调用模拟支付渠道；遇到超时自动生成关联工单，支持人员借助 Agent 和 RAG 调查，原退款状态经查询或对账确认后由接入方结案。
-
-[Support Agent](https://github.com/wangyr1116/support-agent) · [RAG QA System](https://github.com/wangyr1116/rag-qa-system) · [部署验收报告](docs/M5_DOCKER_DEPLOYMENT_REPORT.md)
+**版本说明**　当前 main 保留单库实现。复现 7 个故障场景或查看分库版的签名回调与重试，请使用[分库版部署说明](https://github.com/wangyr1116/api-portal/tree/delivery/refund-split#快速部署推荐)。下方命令和演示适用于 main。
 
 ## 核心设计
 
