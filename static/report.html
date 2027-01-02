@@ -74,7 +74,8 @@
     table{table-layout:fixed}
     @media(max-width:960px){.amounts{grid-template-columns:repeat(2,1fr)}}
     @media(max-width:760px){main{grid-template-columns:100%;padding:12px;gap:0}#list{display:flex;gap:8px;overflow:auto}.ticket{flex:0 0 225px}.amounts div{padding:9px}.amounts b{font-size:17px}.card{padding:14px}}
-</style>
+.paymentRow{border-top:1px solid var(--line);padding:14px 0}.paymentRow .row{margin-top:8px}#checkout output{color:var(--primary)}#checkout input{max-width:160px}
+  </style>
 </head>
 <body>
 <header>
@@ -83,26 +84,35 @@
 </header>
 <main>
   <section>
-    <div class="card">
-      <div class="row" style="justify-content:space-between"><h2 style="margin:0">我的工单</h2><button class="secondary" onclick="loadTickets()">刷新</button></div>
-      <div id="list" class="muted">加载中…</div>
-    </div>
     <details class="card" id="reportForm">
       <summary>＋ 新建工单</summary>
       <label for="description">问题描述 *</label>
       <textarea id="description" placeholder="例如：退款接口超时，不确定是否成功；目前只能提供订单号。"></textarea>
-      <label>订单号</label><input id="orderNo" placeholder="ORDER-..." />
-      <label>退款编号</label><input id="refundId" placeholder="R..." />
-      <label>请求编号</label><input id="requestId" placeholder="32 位 request_id" />
-      <label>幂等键</label><input id="idemKey" placeholder="Idempotency-Key" />
+      <label for="orderNo">订单号（选填）</label><input id="orderNo" placeholder="ORDER-..." />
+      <label for="refundId">退款编号（选填）</label><input id="refundId" placeholder="R..." />
       <div class="row" style="margin-top:12px">
         <button onclick="submitReport(event)">提交报障</button>
 
       </div>
       <p id="msg" class="muted"></p>
     </details>
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">我的工单</h2><button class="secondary" onclick="loadTickets()">刷新</button></div>
+      <div id="list" class="muted">加载中…</div>
+    </div>
   </section>
   <section>
+    <details class="card" id="checkout" hidden>
+      <summary>订单与付款 · 模拟收银台</summary>
+      <form class="row" style="margin:14px 0">
+        <label>订单金额（元）<input name="amount" type="number" min="0.01" max="100000" step="0.01" value="30" required></label>
+        <label>演示场景<select name="outcome" style="display:block;padding:10px;border:1px solid #cbd6d8;border-radius:8px">
+          <option value="paid">正常付款</option><option value="timeout">渠道响应超时</option><option value="rejected">渠道拒绝</option>
+        </select></label>
+        <button>创建订单</button>
+      </form>
+      <output role="status"></output><article></article>
+    </details>
     <div class="card">
       <h2>工单详情</h2>
       <div id="detail" class="muted">选择工单查看处理进度。</div>
@@ -128,7 +138,7 @@ function conversationRows(messages){
 let demoDialog=false, threadTicket='', seen='', updating=false;
 const chat=document.getElementById('merchantChat');
 function openMessages(t){
-  const enabled=demoDialog&&['user_report','async_refund'].includes(t.ticket_kind);
+  const enabled=demoDialog&&['user_report','async_refund','payment'].includes(t.ticket_kind);
   threadTicket=enabled?t.ticket_id:'';
   chat.hidden=!enabled;
   if(!enabled)return;
@@ -186,7 +196,12 @@ let submittingReport = false;
 function esc(v){return String(v??'').replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));}
 async function apiEnvelope(url, options){
   const r=await fetch(url,{headers:{'Content-Type':'application/json'},...options});
-  if(r.headers.get('X-Demo-Conversation')==='1')demoDialog=true;
+  if(!demoDialog&&r.headers.get('X-Demo-Conversation')==='1'){
+    demoDialog=true;
+    const script=document.createElement('script');
+    script.src='/static/checkout.js';
+    document.head.append(script);
+  }
   const b=await r.json();
   if(!r.ok||b.ok===false) throw new Error(JSON.stringify(b.error||b));
   return b;
@@ -195,7 +210,7 @@ async function api(url, options){
   return (await apiEnvelope(url, options)).data;
 }
 function resetReportForm(){
-  ['description','orderNo','refundId','requestId','idemKey'].forEach(id => { document.getElementById(id).value=''; });
+  ['description','orderNo','refundId'].forEach(id => { document.getElementById(id).value=''; });
   draftSubmissionKey = crypto.randomUUID();
 }
 async function submitReport(event){
@@ -210,8 +225,6 @@ async function submitReport(event){
     submission_key: draftSubmissionKey,
     order_no: document.getElementById('orderNo').value.trim()||null,
     refund_id: document.getElementById('refundId').value.trim()||null,
-    request_id: document.getElementById('requestId').value.trim()||null,
-    idempotency_key: document.getElementById('idemKey').value.trim()||null,
   };
   try{
     const envelope=await apiEnvelope('/api/tickets',{method:'POST',body:JSON.stringify(payload)});
@@ -224,7 +237,7 @@ async function submitReport(event){
     resetReportForm();
     await loadTickets(); await showDetail(currentId);
   }catch(e){
-    document.getElementById('msg').innerHTML=`<span style="color:#b42318">提交失败，可重试，当前报障幂等键不变。${esc(e.message)}</span>`;
+    document.getElementById('msg').innerHTML=`<span style="color:#b42318">提交失败，请重试。${esc(e.message)}</span>`;
   }finally{
     submittingReport = false;
     if(submitButton) submitButton.disabled = false;
@@ -257,7 +270,7 @@ async function loadTickets(){
   tickets=await api('/api/tickets');
   document.getElementById('list').innerHTML=tickets.map(t=>`
     <button class="ticket ${currentId===t.ticket_id?'active':''}" onclick="showDetail('${t.ticket_id}')">
-      <span class="badge ${t.ticket_kind==='user_report'?'user':''}">${t.ticket_kind==='async_refund'?'异步退款异常':t.ticket_kind==='user_report'?'主动报障':'失败建单'}</span>
+      <span class="badge ${t.ticket_kind==='user_report'?'user':''}">${t.ticket_kind==='async_refund'?'异步退款异常':t.ticket_kind==='user_report'?'主动报障':t.ticket_kind==='payment'?'付款异常':'失败建单'}</span>
       <span class="ref">${statusLabel(t.status)}</span>
       <small>${summary(t)}</small>
     </button>`).join('') || '暂无工单';
@@ -279,7 +292,7 @@ async function showDetail(id){
   const links=(t.evidence_links||[]).map(x=>`<tr><td>${esc(x.evidence_type)}</td><td>${esc(x.evidence_ref)}</td><td>${esc(x.source)}</td><td>${esc(x.discovered_by)}</td></tr>`).join('');
   const runRows=(runs||[]).slice().reverse().map(r=>`<tr><td>${esc(r.run_id)}</td><td>${esc(r.status)}</td><td>${esc(r.action)}</td><td>${esc(r.replay_case||'-')}</td></tr>`).join('');
   document.getElementById('detail').innerHTML=`
-    <p><span class="badge ${t.ticket_kind==='user_report'?'user':''}">${t.ticket_kind==='async_refund'?'异步退款异常':t.ticket_kind==='user_report'?'主动报障':'失败建单'}</span>
+    <p><span class="badge ${t.ticket_kind==='user_report'?'user':''}">${t.ticket_kind==='async_refund'?'异步退款异常':t.ticket_kind==='user_report'?'主动报障':t.ticket_kind==='payment'?'付款异常':'失败建单'}</span>
        <span class="badge">${statusLabel(t.status)}</span></p>
     <b>${summary(t)}</b>
     <div class="meta"><span>工单号 ${esc(t.ticket_id)}</span>${t.order_no?'<span>订单号 '+esc(t.order_no)+'</span>':''}</div>
@@ -287,7 +300,6 @@ async function showDetail(id){
     ${refundView(t.async_refund_evidence)}
     <details><summary>关联记录（${(t.evidence_links||[]).length}）</summary>
     <p>${esc(t.description)}</p>
-    <p>请求编号：${esc(t.request_id||'-')}　幂等键：${esc(t.idempotency_key||'-')}</p>
 
     <table><thead><tr><th>类型</th><th>标识</th><th>来源</th><th>发现方</th></tr></thead><tbody>${links||'<tr><td colspan=4 class=muted>暂无</td></tr>'}</tbody></table>
     </details><details><summary>排查记录（${runs.length}）</summary>

@@ -1,10 +1,12 @@
 # API Portal · 异步退款与异常工单
 
-**版本与入口**　当前分支为分库部署版。[工单调查工作台](https://github.com/wangyr1116/support-agent/tree/delivery/refund-split#体验工作台)（18746）使用临时沙箱，演示追问、人工查单和隔离复测。[Docker Compose 联调](https://github.com/wangyr1116/api-portal/tree/delivery/refund-split#快速部署推荐)（18020）用于基础诊断、门户与知识库联调、数据恢复。两者均需 Support 和 Portal 的 `delivery/refund-split` 分支，Compose 另配 RAG 的 `main`。
+**版本与入口**　当前分支为分库部署版。[工单调查工作台](https://github.com/wangyr1116/support-agent/tree/delivery/refund-split#体验工作台)（18746）使用临时沙箱，演示付款故障、商家报障、人工查单和隔离复测。[Docker Compose 联调](https://github.com/wangyr1116/api-portal/tree/delivery/refund-split#快速部署推荐)（18020）用于基础诊断、门户与知识库联调、数据恢复。两者均需 Support 和 Portal 的 `delivery/refund-split` 分支，Compose 另配 RAG 的 `main`。
 
 [商家门户实拍](https://github.com/wangyr1116/wangyr1116/blob/main/assets/merchant-portal.png) · 打开 `/report` 查看工单、退款金额和渠道记录，展开技术详情可核对原始数据。
 
-[双窗口演示](https://github.com/wangyr1116/support-agent/tree/delivery/refund-split#双窗口演示)　使用 Support 临时沙箱启动门户，体验报障、补充订单号、核对回复和确认解决。
+[双窗口演示](https://github.com/wangyr1116/support-agent/tree/delivery/refund-split#双窗口演示)　在临时沙箱的商家门户中创建订单并模拟付款。渠道超时或拒付时，商家可选择是否提交故障单，也可以直接新建工单。
+
+收银台使用同步退款沙箱。异步退款演示从 `POST /api/m5/orders` 创建测试订单开始，通过 `POST /api/m5/refunds` 发起退款。
 
 商家通过 FastAPI 提交退款申请。门户先校验可退额度，再由后台 Worker 调用模拟支付渠道。渠道迟迟没有返回结果时，门户会保留预占额度，创建关联工单，让支持人员跟踪原退款。
 
@@ -62,6 +64,8 @@ docker compose -f compose.m5.yml ps -a
 需要启用真实模型时，在启动 Compose 前将 `DEEPSEEK_API_KEY` 配置为当前终端环境变量，或写入本地 `.env`。不要提交实际密钥。服务日志使用 `docker compose -f compose.m5.yml logs -f portal worker rag support` 查看。
 
 ## 五分钟业务演示与验收
+
+首次启动可能需要下载模型。等待 `curl.exe http://127.0.0.1:18000/health` 成功返回后再运行验收。
 
 1. 在门户 `/docs` 调用 `POST /api/m5/orders` 创建总额 8000 分的测试订单。
 2. 先执行下方故障配置命令，再调用 `POST /api/m5/refunds` 申请 3000 分，使用相同的全新 `Idempotency-Key`。
@@ -520,7 +524,7 @@ Agent 不得自行指定任意 URL/SQL/退款金额/新幂等键，也不得直�
 
 在相邻目录克隆 api-portal、rag-qa-system 和 support-agent（本地目录命名为 `support-agent-ticket-rules`）。在 Portal 根目录运行 `docker compose -f compose.m5.yml config`，再运行 `docker compose -f compose.m5.yml up --build`。本地入口为 18010（门户）、18000（RAG）、18020（Support）。MySQL、Redis、模拟渠道和 Worker 使用内部网络，数据保存在命名卷中。模型首次下载需要网络；需要模型时从当前 shell 注入 `DEEPSEEK_API_KEY`。
 
-配置、镜像构建、业务联调及命名卷恢复已验证，详见 [部署验收报告](docs/M5_DOCKER_DEPLOYMENT_REPORT.md)。
+当前分库验收见[分库沙箱报告](docs/SPLIT_SANDBOX.md)。[早期单库部署报告](docs/M5_DOCKER_DEPLOYMENT_REPORT.md)保留历史结果。
 
 ## 异步退款工单闭环
 
