@@ -2,6 +2,8 @@
 
 **版本与入口**　当前分支为分库部署版。[工单调查工作台](https://github.com/wangyr1116/support-agent/tree/delivery/refund-split#体验工作台)（18746）使用临时沙箱，演示追问、人工查单和隔离复测。[Docker Compose 联调](https://github.com/wangyr1116/api-portal/tree/delivery/refund-split#快速部署推荐)（18020）用于基础诊断、门户与知识库联调、数据恢复。两者均需 Support 和 Portal 的 `delivery/refund-split` 分支，Compose 另配 RAG 的 `main`。
 
+[商家门户实拍](https://github.com/wangyr1116/wangyr1116/blob/main/assets/merchant-portal.png) · 打开 `/report` 查看工单、退款金额和渠道记录，展开技术详情可核对原始数据。
+
 商家通过 FastAPI 提交退款申请。门户先校验可退额度，再由后台 Worker 调用模拟支付渠道。渠道迟迟没有返回结果时，门户会保留预占额度，创建关联工单，让支持人员跟踪原退款。
 
 [故障实验指南](https://github.com/wangyr1116/api-portal/blob/delivery/refund-split/docs/FAULT_SUITE.md) · [工单排障服务](https://github.com/wangyr1116/support-agent/tree/delivery/refund-split) · [排障知识库](https://github.com/wangyr1116/rag-qa-system) · [分库版验收记录](https://github.com/wangyr1116/api-portal/blob/delivery/refund-split/docs/SPLIT_SANDBOX.md)

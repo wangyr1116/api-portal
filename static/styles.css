@@ -48,3 +48,31 @@ pre { margin: 0; padding: 12px; background: #f4f7f5; border-radius: 9px; overflo
   .grid, .workspace, .form-grid { grid-template-columns: 1fr; }
   main { padding: 24px 14px; }
 }
+
+    /* Payment operations workspace */
+    :root {--primary:#086961;--line:#dce4e9;--text:#162e43;--muted:#566c80;--bg:#f1f5f8}
+    *{box-sizing:border-box}
+    body{color:var(--text);font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}
+    body header,body:has(main.lab) header{display:flex;align-items:center;gap:16px;padding:15px 2.2%;background:#102c40;color:white;flex-wrap:wrap}
+    header h1{display:flex;align-items:center;gap:12px;color:white;font-size:18px;letter-spacing:.5px}
+    header h1:before{content:"";width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,#48dfc1,#15958c);clip-path:polygon(0 0,100% 0,100% 40%,40% 40%,40% 60%,100% 60%,100% 100%,0 100%)}
+    header p,header a{color:#c8dbe6;margin:0 0 0 auto;font-size:13px}
+    header a:hover{text-decoration:underline}
+    main,main.lab{max-width:1680px;margin:auto;padding:22px 2.2%;gap:18px}
+    section,.card{min-width:0;overflow-wrap:anywhere}
+    .card{border-radius:14px;box-shadow:0 3px 9px #112c4006;padding:20px}
+    h2{font-size:16px;color:var(--text)}
+    button{font:600 13px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;transition:background-color .15s}
+    button:hover{filter:brightness(.95)}
+    :focus-visible{outline:3px solid #42a8bf;outline-offset:2px}
+    .ticket,.lab .ticket{color:var(--text);padding:12px;margin:4px 0;border-radius:9px;font-weight:500}
+    .ticket.active,.lab .ticket.active{border:1px solid #64aea5;background:#edf9f6;box-shadow:inset 4px 0 var(--primary)}
+    .ticket small,.lab .ticket small{margin-top:5px;font-size:13px;line-height:1.55;color:#304b60;white-space:normal}
+    .ticket .badge{background:#edf2f7;color:#425d73;font-weight:600;border-radius:5px}
+    .ticket.active .badge{background:#d6f1ea;color:#066257}
+    .ticket .ref{float:right;font:12px/22px Consolas,monospace;color:#64798a}
+    .ticket:hover{background:#f0f8f8}
+    input,textarea{color:var(--text);background:#fbfcfd}
+    @media(max-width:720px){header h1{font-size:16px}header p,header a{font-size:12px}body header,body:has(main.lab) header{padding:12px;gap:8px}}
+
+body{background:var(--bg)}body header{margin:0}header h1{margin:0}header a{text-decoration:none}button{background-color:var(--primary)}

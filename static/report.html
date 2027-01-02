@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>接入方主动报障门户</title>
+  <title>商家服务中心</title>
   <style>
     :root { --primary:#207379; --line:#dfe7e8; --bg:#f6f8f9; --muted:#66777a; }
     body { margin:0; background:var(--bg); color:#1f2d2f; font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif; }
@@ -29,18 +29,67 @@
     .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
     table { width:100%; border-collapse:collapse; font-size:12px; }
     th,td { border-bottom:1px solid var(--line); padding:7px; text-align:left; }
-  </style>
+      /* Payment operations workspace */
+    :root {--primary:#086961;--line:#dce4e9;--text:#162e43;--muted:#566c80;--bg:#f1f5f8}
+    *{box-sizing:border-box}
+    body{color:var(--text);font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}
+    body header,body:has(main.lab) header{display:flex;align-items:center;gap:16px;padding:15px 2.2%;background:#102c40;color:white;flex-wrap:wrap}
+    header h1{display:flex;align-items:center;gap:12px;color:white;font-size:18px;letter-spacing:.5px}
+    header h1:before{content:"";width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,#48dfc1,#15958c);clip-path:polygon(0 0,100% 0,100% 40%,40% 40%,40% 60%,100% 60%,100% 100%,0 100%)}
+    header p,header a{color:#c8dbe6;margin:0 0 0 auto;font-size:13px}
+    header a:hover{text-decoration:underline}
+    main,main.lab{max-width:1680px;margin:auto;padding:22px 2.2%;gap:18px}
+    section,.card{min-width:0;overflow-wrap:anywhere}
+    .card{border-radius:14px;box-shadow:0 3px 9px #112c4006;padding:20px}
+    h2{font-size:16px;color:var(--text)}
+    button{font:600 13px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;transition:background-color .15s}
+    button:hover{filter:brightness(.95)}
+    :focus-visible{outline:3px solid #42a8bf;outline-offset:2px}
+    .ticket,.lab .ticket{color:var(--text);padding:12px;margin:4px 0;border-radius:9px;font-weight:500}
+    .ticket.active,.lab .ticket.active{border:1px solid #64aea5;background:#edf9f6;box-shadow:inset 4px 0 var(--primary)}
+    .ticket small,.lab .ticket small{margin-top:5px;font-size:13px;line-height:1.55;color:#304b60;white-space:normal}
+    .ticket .badge{background:#edf2f7;color:#425d73;font-weight:600;border-radius:5px}
+    .ticket.active .badge{background:#d6f1ea;color:#066257}
+    .ticket .ref{float:right;font:12px/22px Consolas,monospace;color:#64798a}
+    .ticket:hover{background:#f0f8f8}
+    input,textarea{color:var(--text);background:#fbfcfd}
+    @media(max-width:720px){header h1{font-size:16px}header p,header a{font-size:12px}body header,body:has(main.lab) header{padding:12px;gap:8px}}
+    main{grid-template-columns:minmax(270px,25fr) minmax(0,75fr)}
+    #detail{color:var(--text)}
+    #detail h2{margin:22px 0 9px}
+    .meta{font-size:13px;color:var(--muted);display:flex;gap:8px 20px;flex-wrap:wrap;margin:12px 0}
+    .banner{padding:18px 20px;background:#e9f8f4;border-radius:10px;margin-top:16px}
+    .banner.wait{background:#fff5e4;color:#784307}
+    .banner strong{display:block;font-size:21px;margin-bottom:4px}
+    .amounts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+    .amounts div{padding:14px;border:1px solid var(--line);border-radius:9px;font-size:13px;color:var(--muted)}
+    .amounts b{display:block;color:var(--text);font-size:20px;font-variant-numeric:tabular-nums}
+    .event{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:13px 0;border-bottom:1px solid var(--line)}
+    .event:before{content:"";width:9px;height:9px;border-radius:50%;background:#18867b;box-shadow:0 0 0 4px #e1f5f2;margin:0 4px}
+    .event time{color:var(--muted);font-variant-numeric:tabular-nums}
+    .event span{margin-left:auto;font-weight:600}
+    details{margin:16px 0 0}summary{color:var(--primary);cursor:pointer;font-weight:600}
+    #detail details{padding:12px 0;border-top:1px solid var(--line)}
+    #detail details+details{margin-top:0}
+    table{table-layout:fixed}
+    @media(max-width:960px){.amounts{grid-template-columns:repeat(2,1fr)}}
+    @media(max-width:760px){main{grid-template-columns:100%;padding:12px;gap:0}#list{display:flex;gap:8px;overflow:auto}.ticket{flex:0 0 225px}.amounts div{padding:9px}.amounts b{font-size:17px}.card{padding:14px}}
+</style>
 </head>
 <body>
 <header>
-  <h1>接入方主动报障与证据关联</h1>
-  <p class="muted"><a href="/">← 返回失败证据建单</a> · 同一 submission_key 的重复提交只返回原工单</p>
+  <h1>商家服务中心</h1>
+  <a href="/">接口调试 →</a>
 </header>
 <main>
   <section>
     <div class="card">
-      <h2>主动描述问题</h2>
-      <label>问题描述 *</label>
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">我的工单</h2><button class="secondary" onclick="loadTickets()">刷新</button></div>
+      <div id="list" class="muted">加载中…</div>
+    </div>
+    <details class="card" id="reportForm">
+      <summary>＋ 新建工单</summary>
+      <label for="description">问题描述 *</label>
       <textarea id="description" placeholder="例如：退款接口超时，不确定是否成功；目前只能提供订单号。"></textarea>
       <label>订单号</label><input id="orderNo" placeholder="ORDER-..." />
       <label>退款编号</label><input id="refundId" placeholder="R..." />
@@ -48,19 +97,15 @@
       <label>幂等键</label><input id="idemKey" placeholder="Idempotency-Key" />
       <div class="row" style="margin-top:12px">
         <button onclick="submitReport(event)">提交报障</button>
-        <button class="secondary" onclick="loadTickets()">刷新</button>
+
       </div>
       <p id="msg" class="muted"></p>
-    </div>
-    <div class="card">
-      <h2>工单列表</h2>
-      <div id="list" class="muted">加载中…</div>
-    </div>
+    </details>
   </section>
   <section>
     <div class="card">
       <h2>工单详情</h2>
-      <div id="detail" class="muted">选择左侧工单查看证据、Agent 运行结果并完成接入方确认。</div>
+      <div id="detail" class="muted">选择工单查看处理进度。</div>
     </div>
   </section>
 </main>
@@ -113,13 +158,36 @@ async function submitReport(event){
     if(submitButton) submitButton.disabled = false;
   }
 }
+function statusLabel(key){
+  return esc(({submitted:'已提交',pending_user_verification:'待确认',resolved:'已解决',processing:'处理中',closed:'已关闭'})[key]||key);
+}
+function summary(t){
+  return t.ticket_kind==='async_refund' && t.description?.includes('GATEWAY_TIMEOUT')?'退款提交超时':esc(t.description);
+}
+function refundView(ev){
+  if(!ev?.refund) return '';
+  const r=ev.refund, o=ev.order||{};
+  const money=n=>Number.isSafeInteger(n)&&r.currency==='CNY'?'¥'+(n/100).toFixed(2):'—';
+  const status=({unknown:'退款结果待确认',processing:'渠道处理中',succeeded:'退款成功',failed:'退款失败',pending:'等待提交'})[r.status]||esc(r.status);
+  const lines=[['本次退款',r.amount_minor],['订单金额',o.total_amount_minor],['订单预占',o.reserved_amount_minor],['累计已退',o.settled_amount_minor]];
+  const events=[...(ev.attempts||[])].reverse().map(a=>{
+    const title=({submit:'提交退款',query:'查询进度',webhook:'渠道回调'})[a.direction]||esc(a.direction);
+    return `<div class="event"><time>${esc(String(a.created_at||'').replace('T',' ').replace(/\.\d+/, ''))}</time><b>${title}</b>
+      <span>${a.http_status?'HTTP '+esc(a.http_status):''} ${a.http_status===504||a.error_code==='GATEWAY_TIMEOUT'?'响应超时':esc(a.error_code||'')}</span></div>`;
+  });
+  return `<div class="banner ${r.status==='succeeded'?'':'wait'}"><strong>${status}</strong>
+    ${r.status==='unknown'?'请先查原单，暂勿重复退款。':'退款号 '+esc(r.refund_id)}</div>
+    <div class="amounts">${lines.map(([k,v])=>`<div>${k}<b>${money(v)}</b></div>`).join('')}</div>
+    <h2>渠道记录</h2>${events.join('')||'暂无渠道记录'}
+    <details><summary>查看技术详情</summary><pre>${esc(JSON.stringify(ev,null,2))}</pre></details>`;
+}
 async function loadTickets(){
   tickets=await api('/api/tickets');
   document.getElementById('list').innerHTML=tickets.map(t=>`
     <button class="ticket ${currentId===t.ticket_id?'active':''}" onclick="showDetail('${t.ticket_id}')">
       <span class="badge ${t.ticket_kind==='user_report'?'user':''}">${t.ticket_kind==='async_refund'?'异步退款异常':t.ticket_kind==='user_report'?'主动报障':'失败建单'}</span>
-      <b>${esc(t.ticket_id)}</b> · ${esc(t.status)}
-      <small>${esc(t.description)}</small>
+      <span class="ref">${statusLabel(t.status)}</span>
+      <small>${summary(t)}</small>
     </button>`).join('') || '暂无工单';
 }
 async function verify(result){
@@ -138,22 +206,26 @@ async function showDetail(id){
   const runRows=(runs||[]).slice().reverse().map(r=>`<tr><td>${esc(r.run_id)}</td><td>${esc(r.status)}</td><td>${esc(r.action)}</td><td>${esc(r.replay_case||'-')}</td></tr>`).join('');
   document.getElementById('detail').innerHTML=`
     <p><span class="badge ${t.ticket_kind==='user_report'?'user':''}">${t.ticket_kind==='async_refund'?'异步退款异常':t.ticket_kind==='user_report'?'主动报障':'失败建单'}</span>
-       <span class="badge">${esc(t.status)}</span></p>
-    <p><b>${esc(t.ticket_id)}</b></p>
+       <span class="badge">${statusLabel(t.status)}</span></p>
+    <b>${summary(t)}</b>
+    <div class="meta"><span>工单号 ${esc(t.ticket_id)}</span>${t.order_no?'<span>订单号 '+esc(t.order_no)+'</span>':''}</div>
+    ${t.refund_id?'<div class="meta">退款号 '+esc(t.refund_id)+'</div>':''}
+    ${refundView(t.async_refund_evidence)}
+    <details><summary>关联记录（${(t.evidence_links||[]).length}）</summary>
     <p>${esc(t.description)}</p>
-    <p class="muted">订单：${esc(t.order_no||'-')}；退款：${esc(t.refund_id||'-')}；请求：${esc(t.request_id||'-')}；幂等键：${esc(t.idempotency_key||'-')}</p>
-    ${t.async_refund_evidence?`<h2>退款及任务证据</h2><pre>${esc(JSON.stringify(t.async_refund_evidence,null,2))}</pre>`:''}
-    <h2>证据关联</h2>
+    <p>请求编号：${esc(t.request_id||'-')}　幂等键：${esc(t.idempotency_key||'-')}</p>
+
     <table><thead><tr><th>类型</th><th>标识</th><th>来源</th><th>发现方</th></tr></thead><tbody>${links||'<tr><td colspan=4 class=muted>暂无</td></tr>'}</tbody></table>
-    <h2 style="margin-top:16px">Agent / Workflow 运行</h2>
+    </details><details><summary>排查记录（${runs.length}）</summary>
     <table><thead><tr><th>Run</th><th>状态</th><th>动作</th><th>复测 Case</th></tr></thead><tbody>${runRows||'<tr><td colspan=4 class=muted>暂无运行</td></tr>'}</tbody></table>
     <h2 style="margin-top:16px">诊断内容</h2>
-    <pre>${esc((runs&&runs.length?runs[runs.length-1].diagnosis:'暂无诊断结果；可在 Support 工作台 /m3 选择模式运行。'))}</pre>
+    <pre>${esc((runs&&runs.length?runs[runs.length-1].diagnosis:'暂无诊断结果。'))}</pre>
+    </details>
     ${t.status==='pending_user_verification'?`<div class="row"><button onclick="verify('confirmed')">接入方确认结案</button><button class="secondary" onclick="verify('failed')">验证失败，退回调查</button></div>`:''}
   `;
   loadTickets();
 }
-loadTickets().then(()=>{if(currentId) showDetail(currentId);});
+loadTickets().then(()=>{if(currentId||tickets.length) showDetail(currentId||tickets[0].ticket_id); else document.getElementById("reportForm").open=true;});
 </script>
 </body>
 </html>
