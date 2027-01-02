@@ -1,18 +1,15 @@
-# API Portal · 异步退款与异常工单
+# 异步退款与商家门户 · V1.0
 
-**版本与入口**　当前分支为分库部署版。[工单调查工作台](https://github.com/wangyr1116/support-agent/tree/delivery/refund-split#体验工作台)（18746）使用临时沙箱，演示付款故障、商家报障、人工查单和隔离复测。[Docker Compose 联调](https://github.com/wangyr1116/api-portal/tree/delivery/refund-split#快速部署推荐)（18020）用于基础诊断、门户与知识库联调、数据恢复。两者均需 Support 和 Portal 的 `delivery/refund-split` 分支，Compose 另配 RAG 的 `main`。
+商家提交退款后可以看到请求入库、任务领取、渠道响应和最终结果。遇到超时，门户保留预占金额，由商家决定是否将原单记录提交技术支持。也可以先描述问题，在同一张工单里补充线索。
 
-[商家门户实拍](https://github.com/wangyr1116/wangyr1116/blob/main/assets/merchant-portal.png) · 打开 `/report` 查看工单、退款金额和渠道记录，展开技术详情可核对原始数据。
+[配套工作台与启动步骤](https://github.com/wangyr1116/support-agent/tree/refund-v1#体验工作台) · [退款事务](app/m5_async_refunds.py) · [后台任务](app/m5_jobs.py) · [边界验收](scripts/verify_refund_boundary.py)
 
-[双窗口演示](https://github.com/wangyr1116/support-agent/tree/delivery/refund-split#双窗口演示)　在临时沙箱的商家门户中创建订单并模拟付款。渠道超时或拒付时，商家可选择是否提交故障单，也可以直接新建工单。
+![商家看到退款提交超时，原单仍待核实](docs/merchant-progress-v1.png)
 
-收银台使用同步退款沙箱。异步退款演示从 `POST /api/m5/orders` 创建测试订单开始，通过 `POST /api/m5/refunds` 发起退款。
+## 两个运行入口
 
-商家通过 FastAPI 提交退款申请。门户先校验可退额度，再由后台 Worker 调用模拟支付渠道。渠道迟迟没有返回结果时，门户会保留预占额度，创建关联工单，让支持人员跟踪原退款。
-
-[故障实验指南](https://github.com/wangyr1116/api-portal/blob/delivery/refund-split/docs/FAULT_SUITE.md) · [工单排障服务](https://github.com/wangyr1116/support-agent/tree/delivery/refund-split) · [排障知识库](https://github.com/wangyr1116/rag-qa-system) · [分库版验收记录](https://github.com/wangyr1116/api-portal/blob/delivery/refund-split/docs/SPLIT_SANDBOX.md)
-
-**当前分支为分库版。** 商家和渠道使用同一 MySQL 实例中的两个数据库，分别授权。Docker Compose 使用新数据卷，旧单库数据不会自动迁移。
+- **双窗口演示**　两个仓库都用 `refund-v1`，在 Support 根目录执行 `python scripts/followup_lab.py --demo`。临时 MySQL 数据库和本机模拟渠道随演示启动。通过 `python scripts/followup_lab.py --chain boundary` 单独复核串单拦截、并发结算和迟到回调。
+- **分库联调**　[Docker Compose 使用说明](https://github.com/wangyr1116/api-portal/tree/delivery/refund-split#快速部署推荐)用于服务联调和数据恢复。常规 M5 服务对结果未知的退款自动建单，双窗口演示由商家点击提交。
 
 ## 核心设计
 
@@ -21,7 +18,7 @@
 | 并发超额退款、重复请求 | MySQL 事务、订单行锁、金额预占、幂等键 |
 | 渠道超时、回调丢失 | 原退款查询、Webhook 验签和终态保护、对账补偿 |
 | 任务丢失或重复执行 | 同事务 Outbox、租约与 SKIP LOCKED、退避、死信重放 |
-| 故障排查 | 自动幂等建单、退款与任务证据、跨服务 request_id、人工确认 |
+| 故障排查 | 关联工单、退款与任务证据、跨服务 request_id、人工确认 |
 
 ```mermaid
 flowchart LR

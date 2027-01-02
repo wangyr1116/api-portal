@@ -25,12 +25,12 @@ def enqueue_terminal(cursor, channel_id: str, refund_id: str, status: str):
         raise RuntimeError("missing channel refund for terminal notification")
 
 
-def claim():
+def claim(only=None):
     with closing(connect()) as db, db.cursor() as cursor:
         cursor.execute(
             """SELECT * FROM m5_channel_outbox
                WHERE status IN ('pending','sending') AND available_at <= NOW(6)
-               ORDER BY available_at, event_id LIMIT 1 FOR UPDATE SKIP LOCKED"""
+               AND (%s IS NULL OR refund_id=%s) ORDER BY available_at, event_id LIMIT 1 FOR UPDATE SKIP LOCKED""", (only,only)
         )
         row = cursor.fetchone()
         if not row:
@@ -52,8 +52,8 @@ def claim():
         return row
 
 
-def deliver_one(url: str, secret: str) -> bool:
-    row = claim()
+def deliver_one(url: str, secret: str, *, only=None) -> bool:
+    row = claim(only)
     if not row:
         return False
     event = {k: row[k] for k in ("event_id", "refund_id", "channel_refund_id", "event_type")}

@@ -195,7 +195,7 @@ def main() -> int:
             order_no=order4, amount_minor=2500, currency="CNY",
             idempotency_key=f"m5-webhook-{run_id}",
         )
-        m5.submit_refund(webhook_refund["refund_id"])
+        webhook_refund = m5.submit_refund(webhook_refund["refund_id"])
         event_id = f"evt-success-{run_id}"
         success_event = {
             "event_id": event_id,
@@ -237,11 +237,12 @@ def main() -> int:
             order_no=order5, amount_minor=1800, currency="CNY",
             idempotency_key=f"m5-conc-{run_id}",
         )
-        m5.submit_refund(conc_refund["refund_id"])
+        conc_refund = m5.submit_refund(conc_refund["refund_id"])
         m5.settle_channel_batch(0)
         conc_event = {
             "event_id": f"evt-conc-{run_id}",
             "refund_id": conc_refund["refund_id"],
+            "channel_refund_id": conc_refund["channel_refund_id"],
             "event_type": "refund.succeeded",
             "event_seq": 1,
         }

@@ -242,7 +242,7 @@ def list_dead_letters(limit: int = 50) -> list[dict[str, Any]]:
             return rows
 
 
-def claim_job(worker_id: str, *, lease_seconds: int = JOB_LEASE_SECONDS) -> dict[str, Any] | None:
+def claim_job(worker_id: str, *, lease_seconds: int = JOB_LEASE_SECONDS, submit_for=None) -> dict[str, Any] | None:
     """领取一个可执行任务；SKIP LOCKED 保证并发 worker 不领同一行。
 
     运行中但租约过期的任务会被重新领取，用于模拟 worker 崩溃后的恢复。
@@ -255,16 +255,17 @@ def claim_job(worker_id: str, *, lease_seconds: int = JOB_LEASE_SECONDS) -> dict
                 cursor.execute(
                     """
                     SELECT * FROM m5_jobs
-                    WHERE (
+                    WHERE ((
                         status IN ('pending', 'retry') AND available_at <= %s
                     ) OR (
                         status = 'running' AND locked_at < %s
                     )
+                    ) AND (%s IS NULL OR (aggregate_id=%s AND job_type='submit_refund'))
                     ORDER BY id ASC
                     LIMIT 1
                     FOR UPDATE SKIP LOCKED
                     """,
-                    (now, expired_before),
+                    (now, expired_before, submit_for, submit_for),
                 )
                 row = cursor.fetchone()
                 if row is None:
@@ -532,8 +533,9 @@ def process_one(
     worker_id: str = "worker-local",
     handlers: dict[str, JobHandler] | None = None,
     lease_seconds: int = JOB_LEASE_SECONDS,
+    submit_for: str | None = None,
 ) -> dict[str, Any] | None:
-    job = claim_job(worker_id, lease_seconds=lease_seconds)
+    job = claim_job(worker_id, lease_seconds=lease_seconds, submit_for=submit_for)
     if job is None:
         return None
 

@@ -36,6 +36,10 @@ from .m5_jobs import enqueue_job
 from .observability import REQUEST_ID_HEADER, get_request_id, tracing_headers
 from .refunds import canonical_request_hash
 from .tickets import create_async_refund_ticket
+from contextvars import ContextVar
+
+# Only the interactive merchant demo requires explicit escalation.
+merchant_escalation = ContextVar("merchant_escalation", default=False)
 
 ACTIVE_STATUSES = {"pending", "processing", "unknown"}
 TERMINAL_STATUSES = {"succeeded", "failed"}
@@ -511,7 +515,7 @@ def _apply_terminal_locked(
         )
 
     _add_state_event(cursor, refund_id, current, target_status, reason, source)
-    if target_status == "unknown":
+    if target_status == "unknown" and not merchant_escalation.get():
         create_async_refund_ticket(cursor, refund_id, error_code or reason)
     return True, "applied"
 
@@ -545,6 +549,9 @@ def submit_refund(refund_id: str) -> dict[str, Any]:
         "currency": refund["currency"],
     }
     status_code, body = _post_with_idempotency(payload, refund["idempotency_key"])
+    if merchant_escalation.get() and status_code == 504:
+        # The sandbox gateway discards upstream identifiers on timeout.
+        body = {"error_code":"GATEWAY_TIMEOUT"}
 
     with closing(connect()) as connection:
         try:
@@ -648,12 +655,23 @@ def query_refund_with_channel(refund_id: str, *, source: str = "query") -> dict[
     refund = get_refund(refund_id)
     if refund is None:
         raise M5RefundError(404, "REFUND_NOT_FOUND", "退款单不存在。")
-    if refund["status"] in TERMINAL_STATUSES or not refund.get("channel_refund_id"):
+    if refund["status"] in TERMINAL_STATUSES:
         return refund
-
-    status_code, body = _channel_request(
-        "GET", f"/m5-channel/refunds/{refund['channel_refund_id']}"
-    )
+    channel_id = refund.get("channel_refund_id")
+    if not channel_id and refund["status"] != "unknown":
+        return refund
+    endpoint = (f"/m5-channel/refunds/{channel_id}" if channel_id else
+                f"/m5-channel/by-merchant-refund/{refund['refund_id']}")
+    status_code, body = _channel_request("GET", endpoint)
+    if status_code == 200 and (
+        not body.get("channel_refund_id")
+        or (channel_id and channel_id != body["channel_refund_id"])
+        or body.get("merchant_refund_id") != refund["refund_id"]
+        or body.get("order_no") != refund["order_no"]
+        or body.get("amount_minor") != refund["amount_minor"]
+        or body.get("currency") != refund["currency"]
+    ):
+        raise M5RefundError(409,"REFUND_BINDING_UNVERIFIED","查单归属或金额不一致，请人工核实。")
     remote_status = body.get("status") if status_code == 200 else "unknown"
 
     with closing(connect()) as connection:
@@ -665,6 +683,11 @@ def query_refund_with_channel(refund_id: str, *, source: str = "query") -> dict[
                     "UPDATE m5_refund_requests SET query_count=query_count+1 WHERE refund_id=%s",
                     (refund_id,),
                 )
+                if status_code == 200:
+                    if locked.get("channel_refund_id") not in (None, body["channel_refund_id"]):
+                        raise M5RefundError(409,"REFUND_BINDING_UNVERIFIED","渠道退款编号已变化")
+                    cursor.execute("UPDATE m5_refund_requests SET channel_refund_id=%s WHERE refund_id=%s",
+                                   (body["channel_refund_id"],refund_id))
                 if remote_status == "succeeded":
                     _apply_terminal_locked(
                         cursor, locked, "succeeded", source=source,
@@ -711,6 +734,8 @@ def handle_webhook(raw_body: bytes, signature: str | None) -> tuple[int, dict[st
     except (UnicodeDecodeError, json.JSONDecodeError):
         return 400, {"ok": False, "error_code": "INVALID_JSON"}
 
+    if not isinstance(event, dict) or type(event.get("event_seq")) is not int or not 0 <= event["event_seq"] < 2**63:
+        return 400, {"ok": False, "error_code": "INVALID_EVENT"}
     event_id = str(event.get("event_id") or "")
     refund_id = str(event.get("refund_id") or "")
     event_type = str(event.get("event_type") or "")
@@ -746,7 +771,9 @@ def handle_webhook(raw_body: bytes, signature: str | None) -> tuple[int, dict[st
                             "SELECT * FROM m5_webhook_events WHERE event_id=%s", (event_id,)
                         )
                         row = query_cursor.fetchone()
-                return 200, {"ok": True, "duplicate": True, "process_status": row["process_status"] if row else "duplicate"}
+                if not row or row["payload_hash"] != payload_hash:
+                    return 409, {"ok": False, "error_code": "EVENT_PAYLOAD_CONFLICT"}
+                return 200, {"ok": True, "duplicate": True, "process_status": row["process_status"]}
             raise
 
         try:
@@ -760,6 +787,12 @@ def handle_webhook(raw_body: bytes, signature: str | None) -> tuple[int, dict[st
                     connection.rollback()
                     return 404, {"ok": False, "error_code": "REFUND_NOT_FOUND"}
 
+                # The signature authenticates the sender, not the refund association.
+                # Roll back the event receipt so early delivery can be retried after binding.
+                if (refund["refund_id"] != refund_id or not refund.get("channel_refund_id")
+                        or event.get("channel_refund_id") != refund["channel_refund_id"]):
+                    connection.rollback()
+                    return 409, {"ok": False, "error_code": "REFUND_BINDING_UNVERIFIED"}
                 if event_seq < int(refund.get("channel_event_seq") or 0):
                     outcome = "ignored_stale"
                 elif refund["status"] in TERMINAL_STATUSES:
@@ -989,6 +1022,9 @@ def channel_create(payload: ChannelRefundRequest, idempotency_key: str = Header(
             )
             existing = cursor.fetchone()
             if existing:
+                if (existing["merchant_refund_id"] != payload.refund_id or existing["order_no"] != payload.order_no
+                        or existing["amount_minor"] != payload.amount_minor or existing["currency"] != payload.currency):
+                    return JSONResponse(status_code=409, content={"error_code":"IDEMPOTENCY_CONFLICT"})
                 connection.commit()
                 status_code = 422 if existing["status"] == "failed" else 202
                 return JSONResponse(status_code=status_code, content={
@@ -1045,7 +1081,7 @@ def channel_query(channel_refund_id: str):
     with closing(connect()) as connection:
         with connection.cursor() as cursor:
             cursor.execute(
-                "SELECT status FROM m5_channel_refunds WHERE channel_refund_id=%s",
+                "SELECT channel_refund_id,merchant_refund_id,order_no,amount_minor,currency,status FROM m5_channel_refunds WHERE channel_refund_id=%s",
                 (channel_refund_id,),
             )
             row = cursor.fetchone()
@@ -1053,7 +1089,18 @@ def channel_query(channel_refund_id: str):
                 connection.rollback()
                 return JSONResponse(status_code=404, content={"error_code": "CHANNEL_REFUND_NOT_FOUND"})
 
-    return {"channel_refund_id": channel_refund_id, "status": row["status"]}
+    return row
+
+
+@channel_router.get("/by-merchant-refund/{merchant_refund_id}")
+def query_by_merchant_refund(merchant_refund_id: str):
+    with closing(connect()) as db, db.cursor() as c:
+        c.execute("""SELECT channel_refund_id,merchant_refund_id,order_no,amount_minor,currency,status
+                     FROM m5_channel_refunds WHERE merchant_refund_id=%s LIMIT 2""",(merchant_refund_id,))
+        rows = c.fetchall()
+        if len(rows)!=1:
+            return JSONResponse(status_code=409 if rows else 404,content={"error_code":"NO_UNIQUE_MATCH"})
+        return rows[0]
 
 
 channel_app.include_router(channel_router)

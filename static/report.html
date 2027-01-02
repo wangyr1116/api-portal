@@ -75,13 +75,94 @@
     @media(max-width:960px){.amounts{grid-template-columns:repeat(2,1fr)}}
     @media(max-width:760px){main{grid-template-columns:100%;padding:12px;gap:0}#list{display:flex;gap:8px;overflow:auto}.ticket{flex:0 0 225px}.amounts div{padding:9px}.amounts b{font-size:17px}.card{padding:14px}}
 .paymentRow{border-top:1px solid var(--line);padding:14px 0}.paymentRow .row{margin-top:8px}#checkout output{color:var(--primary)}#checkout input{max-width:160px}
+
+    [hidden]{display:none!important}
+    #shopNav{margin-left:auto;display:flex;gap:8px}
+    #shopNav button{background:transparent;color:#d6e5eb}
+    #shopNav button[aria-pressed=true],#shopNav button:hover{background:#295167;color:white}
+    #shopNav #openLab{border:1px solid #587384}
+    #shop{max-width:1380px;margin:auto;padding:26px 3%}
+    #shop .columns{display:grid;grid-template-columns:minmax(264px,1fr) minmax(0,2.35fr);gap:20px;align-items:start}
+    #shop .amounts div{background:white;padding:18px}
+    #shop .amounts b{font-size:26px}
+    .statusline{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+    .statusline h2{margin:0}
+    #feedback{display:block;margin:12px 0;color:#9f3e06}
+    #newOrder button{width:100%;margin-top:12px}
+    #orders{max-height:46vh;overflow:auto}
+    #refundRequest{padding:14px;background:var(--bg);align-items:end;border-radius:10px}
+    #refundRequest label{margin:0;max-width:210px}
+    #refundRequest button{min-height:40px}
+    #lab{border:0;border-radius:16px;padding:24px;width:min(420px,94vw);color:var(--text)}
+    #lab::backdrop{background:#09253966}
+    #lab select{display:block;margin:8px 0;width:100%;padding:10px;border-radius:8px}
+    @media(max-width:720px){#shop .columns{display:block}#shop .amounts b{font-size:19px}#shopNav{margin:0}#shopNav button{padding:7px}#orders{max-height:145px}}
+      #refundPanel{width:min(540px,95vw);border:none;border-radius:18px;padding:clamp(16px,4vw,28px);color:#142f44;box-shadow:0 16px 70px #08273f30}
+    #refundPanel::backdrop{background:#09253970}
+    #refundRef,#steps small{display:block;color:#526b7d;font-size:14px;line-height:1.55;overflow-wrap:anywhere;margin-top:4px}
+    #steps{padding:0;list-style:none;margin:22px 0 0}
+    #steps li{display:flex;gap:13px;position:relative;padding-bottom:20px}
+    #steps li:not(:last-child):before{content:"";position:absolute;top:25px;bottom:0;left:12px;border-left:2px solid #dce7ec}
+    #steps i{width:26px;height:26px;flex:none;text-align:center;font:700 17px/26px system-ui;border-radius:50%;background:#eaf0f4}
+    #steps .ok i{color:white;background:#08786e}
+    #steps .now i{background:#d8f3ee;color:#08786e;animation:pulse 1s infinite alternate}
+    @keyframes pulse{to{box-shadow:0 0 0 5px #0c897222}}
+    #steps .warn i{background:#b75310;color:white}
+    #steps .warn b{color:#a0430b}
+    #steps .later{color:#6d8190}
+    #steps li div{flex:1}
+    #steps time{float:right;font:13px/24px monospace;color:#607687}
+    #progressNote{padding:12px 15px;border-radius:10px;background:#eaf7f4;color:#085f55;font-size:14px;line-height:1.65}
+    #progressNote.alert{background:#fff3e5;color:#883e10}
+    #progressActions:not(:empty){display:flex;justify-content:flex-end;margin-top:16px}
   </style>
 </head>
 <body>
 <header>
   <h1>商家服务中心</h1>
-  <a href="/">接口调试 →</a>
+  <nav id="shopNav" hidden>
+    <button id="ordersTab">交易管理</button>
+    <button id="ticketsTab">售后工单</button>
+    <button id="openLab">演示设置</button>
+  </nav>
 </header>
+<section id="shop" hidden>
+  <div class="statusline"><h2>交易概览</h2><span class="muted">模拟账户 · 人民币</span></div>
+  <div class="amounts" id="totals"></div>
+  <output id="feedback" role="status"></output>
+  <div class="columns">
+    <aside>
+      <form class="card" id="newOrder"><h2>新建订单</h2>
+        <label>订单金额（元）<input name="amount" type="number" min="0.01" max="100000" step="0.01" value="100" required></label>
+        <button>创建订单</button>
+      </form>
+      <div class="card"><h2>订单记录</h2><div id="orders"></div></div>
+    </aside>
+    <section id="orderView" class="card"></section>
+  </div>
+</section>
+<dialog id="refundPanel" aria-labelledby="progressTitle">
+  <form method="dialog" class="statusline"><h2 id="progressTitle">退款进度　<span id="refundTotal"></span></h2><button class="secondary">关闭</button></form>
+  <div id="refundRef"></div>
+  <ol id="steps"></ol>
+  <div id="progressNote" role="status"></div>
+  <div id="progressActions"></div>
+</dialog>
+<dialog id="lab">
+  <form method="dialog" class="statusline"><h2>演示设置</h2><button class="secondary">关闭</button></form>
+  <label>业务环节<select id="stage">
+    <option value="off">正常交易</option><option value="blind">随机盲测 · 异步退款</option>
+    <option value="dispatch">退款 · 任务调度</option><option value="channel">退款 · 渠道提交</option>
+    <option value="webhook">退款 · 结果通知</option><option value="pay">订单 · 付款</option>
+  </select></label>
+  <label id="caseLabel">具体情形<select id="scenario"></select></label>
+  <p id="caseHint" class="muted"></p>
+  <p id="remaining" role="status"></p>
+  <div class="row"><button id="applyPlan">应用一次</button><button id="cancelPlan" class="secondary">取消设置</button></div>
+  <section id="trials"></section>
+  <h2 style="margin-top:25px">恢复处理</h2><div id="recover"></div>
+  <p><a href="/?debug=1">接口调试</a></p>
+</dialog>
 <main>
   <section>
     <details class="card" id="reportForm">
@@ -102,17 +183,6 @@
     </div>
   </section>
   <section>
-    <details class="card" id="checkout" hidden>
-      <summary>订单与付款 · 模拟收银台</summary>
-      <form class="row" style="margin:14px 0">
-        <label>订单金额（元）<input name="amount" type="number" min="0.01" max="100000" step="0.01" value="30" required></label>
-        <label>演示场景<select name="outcome" style="display:block;padding:10px;border:1px solid #cbd6d8;border-radius:8px">
-          <option value="paid">正常付款</option><option value="timeout">渠道响应超时</option><option value="rejected">渠道拒绝</option>
-        </select></label>
-        <button>创建订单</button>
-      </form>
-      <output role="status"></output><article></article>
-    </details>
     <div class="card">
       <h2>工单详情</h2>
       <div id="detail" class="muted">选择工单查看处理进度。</div>
@@ -123,7 +193,10 @@
       <form hidden>
         <input aria-label="补充订单号" placeholder="补充订单号" maxlength="64">
         <textarea aria-label="补充说明" maxlength="1200" placeholder="补充退款编号、申请时间或其他情况"></textarea>
-        <button>发送补充信息</button>
+        <label id="correctionRow" hidden style="font-size:14px">
+          <input type="checkbox" id="correctRefund" style="width:auto"> 要查的是另一笔退款，请重新核对
+        </label>
+        <button>发送消息</button>
       </form>
       <output></output>
     </div>
@@ -132,9 +205,10 @@
 <script>
 function conversationRows(messages){
   return messages.map(m=>'<div style="margin:8px 0;padding:10px 12px;border-radius:8px;white-space:pre-wrap;background:'+
-    (m.kind==='supplement'?'#eef3f9':'#e9f7f2')+'"><b>'+({reply:'技术支持',result:'处理结果',supplement:'商家补充'})[m.kind]+
+    (['supplement','comment'].includes(m.kind)?'#eef3f9':'#e9f7f2')+'"><b>'+({reply:'技术支持',result:'处理结果',supplement:'商家补充',comment:'商家回复'})[m.kind]+
     '</b>　<small>'+esc(m.sent_at.slice(11,19))+'</small><br>'+esc(m.body)+'</div>').join('');
 }
+window.openOrders=new URLSearchParams(location.search).get('view')==='orders';
 let demoDialog=false, threadTicket='', seen='', updating=false;
 const chat=document.getElementById('merchantChat');
 function openMessages(t){
@@ -167,6 +241,10 @@ async function readMessages(){
     chat.dataset.version=data.version;
     chat.querySelector('article').innerHTML=conversationRows(data.messages)||'等待技术支持回复';
     chat.querySelector('form').hidden=data.status==='resolved';
+    chat.dataset.comments=data.supports_comments?'1':'0';
+    const correction=document.getElementById('correctionRow');
+    correction.hidden=!(data.supports_comments&&data.ticket_kind==='user_report'&&data.order_no?.startsWith('PAY-'));
+    if(correction.hidden)document.getElementById('correctRefund').checked=false;
     chat.querySelector('input').hidden=!!data.order_no;
     if(data.order_no)chat.querySelector('input').value='';
     if(document.getElementById('detail').dataset.status!==data.status)await showDetail(id);
@@ -179,10 +257,15 @@ chat.querySelector('form').onsubmit=async e=>{
   if(!id||id!==currentId||form.querySelector('button').disabled)return;
   const text=form.querySelector('textarea').value.trim(),order=form.querySelector('input').value.trim();
   if(!text&&!order)return;
+  const correction=document.getElementById('correctRefund');
+  const correcting=!document.getElementById('correctionRow').hidden&&
+    (correction.checked||/不是这笔|不是这一笔|换一笔|查错了|查错单|退款号.{0,3}错了/.test(text));
+  if(correcting&&!confirm('将请技术支持重新核对退款，原有聊天记录会保留。继续吗？'))return;
+  const kind=order||correcting||chat.dataset.comments!=='1'?'supplement':'comment';
   form.querySelector('button').disabled=true;
   try{
     const r=await fetch('/lab/dialog/'+encodeURIComponent(id),{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({kind:'supplement',text:text||'已补充订单号',order,version:Number(chat.dataset.version)})});
+      body:JSON.stringify({kind,text:text||'已补充订单号',order,version:Number(chat.dataset.version)})});
     if(!r.ok)throw Error((await r.json()).detail||'提交失败');
     if(id!==currentId)return;
     form.reset();note.textContent='';await showDetail(id);
@@ -282,8 +365,11 @@ async function verify(result){
 }
 async function showDetail(id){
   currentId=id;
-  if(threadTicket!==id)chat.hidden=true;
-  history.replaceState(null, '', '?ticket=' + encodeURIComponent(id));
+  if(threadTicket!==id){
+    chat.hidden=true;
+    document.getElementById('detail').textContent='读取工单…';
+  }
+  if(document.getElementById('shop').hidden&&!window.openOrders) history.replaceState(null, '', '?ticket=' + encodeURIComponent(id));
   const [t,runs]=await Promise.all([
     api(`/api/tickets/${id}`),
     api(`/api/tickets/${id}/agent-runs`)
