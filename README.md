@@ -1,14 +1,16 @@
-# 异步退款与商家门户 · V1.0
+# 异步退款与商家门户 · V1.2.1
 
 商家提交退款后可以看到请求入库、任务领取、渠道响应和最终结果。遇到超时，门户保留预占金额，由商家决定是否将原单记录提交技术支持。也可以先描述问题，在同一张工单里补充线索。
 
-[配套工作台与启动步骤](https://github.com/wangyr1116/support-agent/tree/refund-v1#体验工作台) · [退款事务](app/m5_async_refunds.py) · [后台任务](app/m5_jobs.py) · [边界验收](scripts/verify_refund_boundary.py)
+[配套工作台与启动步骤](https://github.com/wangyr1116/support-agent/tree/refund-v1.2.1#体验工作台) · [退款事务](app/m5_async_refunds.py) · [后台任务](app/m5_jobs.py) · [边界验收](scripts/verify_refund_boundary.py)
 
-![商家看到退款提交超时，原单仍待核实](docs/merchant-progress-v1.png)
+![商家看到退款提交超时，原单仍待核实](docs/merchant-v121.png)
+
+[同一笔退款在支持工作台的记录](https://github.com/wangyr1116/support-agent/blob/refund-v1.2.1/docs/workbench-v121.png) · [Agent 如何定位交易](https://github.com/wangyr1116/support-agent/blob/refund-v1.2.1/docs/AGENT_V12.md)
 
 ## 两个运行入口
 
-- **双窗口演示**　两个仓库都用 `refund-v1`，在 Support 根目录执行 `python scripts/followup_lab.py --demo`。临时 MySQL 数据库和本机模拟渠道随演示启动。通过 `python scripts/followup_lab.py --chain boundary` 单独复核串单拦截、并发结算和迟到回调。
+- **双窗口演示**　两个仓库都用 `refund-v1.2.1`，在 Support 根目录执行 `python scripts/followup_lab.py --demo`。临时 MySQL 数据库和本机模拟渠道随演示启动。通过 `python scripts/followup_lab.py --chain boundary` 单独复核串单拦截、并发结算和迟到回调。
 - **分库联调**　[Docker Compose 使用说明](https://github.com/wangyr1116/api-portal/tree/delivery/refund-split#快速部署推荐)用于服务联调和数据恢复。常规 M5 服务对结果未知的退款自动建单，双窗口演示由商家点击提交。
 
 ## 核心设计
