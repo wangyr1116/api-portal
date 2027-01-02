@@ -107,15 +107,86 @@
       <h2>工单详情</h2>
       <div id="detail" class="muted">选择工单查看处理进度。</div>
     </div>
+    <div class="card" id="merchantChat" hidden>
+      <h2>与技术支持沟通</h2>
+      <article aria-live="polite"></article>
+      <form hidden>
+        <input aria-label="补充订单号" placeholder="补充订单号" maxlength="64">
+        <textarea aria-label="补充说明" maxlength="1200" placeholder="补充退款编号、申请时间或其他情况"></textarea>
+        <button>发送补充信息</button>
+      </form>
+      <output></output>
+    </div>
   </section>
 </main>
 <script>
+function conversationRows(messages){
+  return messages.map(m=>'<div style="margin:8px 0;padding:10px 12px;border-radius:8px;white-space:pre-wrap;background:'+
+    (m.kind==='supplement'?'#eef3f9':'#e9f7f2')+'"><b>'+({reply:'技术支持',result:'处理结果',supplement:'商家补充'})[m.kind]+
+    '</b>　<small>'+esc(m.sent_at.slice(11,19))+'</small><br>'+esc(m.body)+'</div>').join('');
+}
+let demoDialog=false, threadTicket='', seen='', updating=false;
+const chat=document.getElementById('merchantChat');
+function openMessages(t){
+  const enabled=demoDialog&&['user_report','async_refund'].includes(t.ticket_kind);
+  threadTicket=enabled?t.ticket_id:'';
+  chat.hidden=!enabled;
+  if(!enabled)return;
+  if(chat.dataset.ticket!==threadTicket){
+    chat.dataset.ticket=threadTicket;
+    chat.querySelector('form').reset();
+    chat.querySelector('form').hidden=true;
+    chat.querySelector('article').textContent='读取消息…';
+    chat.querySelector('output').textContent='';
+    seen='';
+  }
+  readMessages();
+}
+async function readMessages(){
+  const id=threadTicket;
+  if(!id||currentId!==id||updating)return;
+  updating=true;
+  try{
+    const r=await fetch('/lab/dialog/'+encodeURIComponent(id));
+    if(!r.ok)throw Error();
+    const data=await r.json();
+    if(threadTicket!==id||currentId!==id)return;
+    const stamp=id+':'+data.version+':'+data.status;
+    if(stamp===seen)return;
+    seen=stamp;
+    chat.dataset.version=data.version;
+    chat.querySelector('article').innerHTML=conversationRows(data.messages)||'等待技术支持回复';
+    chat.querySelector('form').hidden=data.status==='resolved';
+    chat.querySelector('input').hidden=!!data.order_no;
+    if(data.order_no)chat.querySelector('input').value='';
+    if(document.getElementById('detail').dataset.status!==data.status)await showDetail(id);
+  }catch{if(threadTicket===id)chat.querySelector('output').textContent='暂时无法读取消息，正在重试。'}
+  finally{updating=false}
+}
+chat.querySelector('form').onsubmit=async e=>{
+  e.preventDefault();
+  const form=e.target,id=threadTicket, note=chat.querySelector('output');
+  if(!id||id!==currentId||form.querySelector('button').disabled)return;
+  const text=form.querySelector('textarea').value.trim(),order=form.querySelector('input').value.trim();
+  if(!text&&!order)return;
+  form.querySelector('button').disabled=true;
+  try{
+    const r=await fetch('/lab/dialog/'+encodeURIComponent(id),{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({kind:'supplement',text:text||'已补充订单号',order,version:Number(chat.dataset.version)})});
+    if(!r.ok)throw Error((await r.json()).detail||'提交失败');
+    if(id!==currentId)return;
+    form.reset();note.textContent='';await showDetail(id);
+  }catch(err){if(id===currentId)note.textContent=err.message}
+  finally{form.querySelector('button').disabled=false}
+};
+setInterval(readMessages,2500);
 let tickets = [], currentId = new URLSearchParams(location.search).get('ticket');
 let draftSubmissionKey = crypto.randomUUID();
 let submittingReport = false;
 function esc(v){return String(v??'').replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));}
 async function apiEnvelope(url, options){
   const r=await fetch(url,{headers:{'Content-Type':'application/json'},...options});
+  if(r.headers.get('X-Demo-Conversation')==='1')demoDialog=true;
   const b=await r.json();
   if(!r.ok||b.ok===false) throw new Error(JSON.stringify(b.error||b));
   return b;
@@ -149,6 +220,7 @@ async function submitReport(event){
       ? `已保存：<b>${esc(t.ticket_id)}</b>`
       : `重复提交已返回原工单：<b>${esc(t.ticket_id)}</b>`;
     currentId=t.ticket_id;
+    if(demoDialog)document.getElementById('reportForm').open=false;
     resetReportForm();
     await loadTickets(); await showDetail(currentId);
   }catch(e){
@@ -159,7 +231,7 @@ async function submitReport(event){
   }
 }
 function statusLabel(key){
-  return esc(({submitted:'已提交',pending_user_verification:'待确认',resolved:'已解决',processing:'处理中',closed:'已关闭'})[key]||key);
+  return esc(({submitted:'已提交',investigating:'调查中',pending_user_verification:'待确认',resolved:'已解决',processing:'处理中',closed:'已关闭'})[key]||key);
 }
 function summary(t){
   return t.ticket_kind==='async_refund' && t.description?.includes('GATEWAY_TIMEOUT')?'退款提交超时':esc(t.description);
@@ -191,11 +263,13 @@ async function loadTickets(){
     </button>`).join('') || '暂无工单';
 }
 async function verify(result){
-  await api(`/api/tickets/${currentId}/verification`,{method:'POST',body:JSON.stringify({result})});
+  const id=currentId;
+  await api(`/api/tickets/${id}/verification`,{method:'POST',body:JSON.stringify({result})});
   await loadTickets(); await showDetail(currentId);
 }
 async function showDetail(id){
   currentId=id;
+  if(threadTicket!==id)chat.hidden=true;
   history.replaceState(null, '', '?ticket=' + encodeURIComponent(id));
   const [t,runs]=await Promise.all([
     api(`/api/tickets/${id}`),
@@ -221,8 +295,16 @@ async function showDetail(id){
     <h2 style="margin-top:16px">诊断内容</h2>
     <pre>${esc((runs&&runs.length?runs[runs.length-1].diagnosis:'暂无诊断结果。'))}</pre>
     </details>
-    ${t.status==='pending_user_verification'?`<div class="row"><button onclick="verify('confirmed')">接入方确认结案</button><button class="secondary" onclick="verify('failed')">验证失败，退回调查</button></div>`:''}
+    ${t.status==='pending_user_verification'?`<div class="row"><button onclick="verify('confirmed')">确认解决</button><button class="secondary" onclick="verify('failed')">仍有问题，退回重查</button></div>`:''}
   `;
+  document.getElementById('detail').dataset.status=t.status;
+  if(demoDialog){
+    const actions=document.getElementById('detail').querySelector('.row');
+    const previous=chat.querySelector('.row');
+    if(previous)previous.remove();
+    if(actions&&['async_refund','user_report'].includes(t.ticket_kind))chat.querySelector('article').after(actions);
+  }
+  openMessages(t);
   loadTickets();
 }
 loadTickets().then(()=>{if(currentId||tickets.length) showDetail(currentId||tickets[0].ticket_id); else document.getElementById("reportForm").open=true;});

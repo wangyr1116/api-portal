@@ -4,6 +4,8 @@
 
 [商家门户实拍](https://github.com/wangyr1116/wangyr1116/blob/main/assets/merchant-portal.png) · 打开 `/report` 查看工单、退款金额和渠道记录，展开技术详情可核对原始数据。
 
+[双窗口演示](https://github.com/wangyr1116/support-agent/tree/delivery/refund-split#双窗口演示)　使用 Support 临时沙箱启动门户，体验报障、补充订单号、核对回复和确认解决。
+
 商家通过 FastAPI 提交退款申请。门户先校验可退额度，再由后台 Worker 调用模拟支付渠道。渠道迟迟没有返回结果时，门户会保留预占额度，创建关联工单，让支持人员跟踪原退款。
 
 [故障实验指南](https://github.com/wangyr1116/api-portal/blob/delivery/refund-split/docs/FAULT_SUITE.md) · [工单排障服务](https://github.com/wangyr1116/support-agent/tree/delivery/refund-split) · [排障知识库](https://github.com/wangyr1116/rag-qa-system) · [分库版验收记录](https://github.com/wangyr1116/api-portal/blob/delivery/refund-split/docs/SPLIT_SANDBOX.md)
